@@ -7,8 +7,8 @@ AI Usage Monitor is a Chrome extension that displays usage information from Curs
 This extension reads usage metrics from the supported services' official usage surfaces. Where available, it prefers the same-origin usage JSON responses those pages already load in your logged-in session; otherwise it reads metrics displayed on the page.
 
 - Cursor usage / spending pages
-- ChatGPT Codex usage analytics page
-- Claude usage settings page (and the same-origin `/api/organizations/.../usage` response when available)
+- ChatGPT Codex usage overview page
+- Claude usage and billing settings pages (and the same-origin `/api/organizations/.../usage` response when available)
 - Devin organization usage settings page (`app.devin.ai/org/{slug}/settings/usage`), when configured in extension settings
 
 The extension may process the following information locally:
@@ -16,6 +16,7 @@ The extension may process the following information locally:
 - Usage metrics from those pages or same-origin usage responses
 - Reset times
 - Remaining credit or usage limit information
+- Included session credit balances and expiry dates, usage credit balances, monthly spending, and monthly API credit grant amounts and next grant dates when displayed
 - Page URL and page title, for diagnostic and display purposes
 
 ## Local storage
@@ -63,8 +64,8 @@ AI Usage Monitor は、Cursor・Codex・Claude の使用量情報を Chrome の�
 この拡張は、対応サービスの公式使用量画面から情報を読み取ります。可能な場合は、ログイン済みセッションでそれらのページが既に取得している同一オリジンの使用量 JSON を優先し、取れない場合はページ上の表示を読み取ります。
 
 - Cursor の使用量 / spending ページ
-- ChatGPT Codex の usage analytics ページ
-- Claude の usage settings ページ（取得できる場合は同一オリジンの `/api/organizations/.../usage` レスポンス）
+- ChatGPT Codex の使用状況の概要ページ
+- Claude の使用量・請求の設定ページ（取得できる場合は同一オリジンの `/api/organizations/.../usage` レスポンス）
 - Devin の組織ごとの使用量ページ（`app.devin.ai/org/{スラッグ}/settings/usage`。拡張の設定で組織スラッグを指定した場合）
 
 この拡張は、以下の情報をブラウザ内で処理する場合があります。
@@ -72,6 +73,7 @@ AI Usage Monitor は、Cursor・Codex・Claude の使用量情報を Chrome の�
 - 使用量メトリクス（ページ表示または同一オリジンの使用量レスポンス）
 - リセット時刻
 - 残りクレジットや使用制限に関する情報
+- 画面に表示される付属セッションクレジットの残高・有効期限、使用クレジットの残高、月間支出、月間APIクレジット付与額・次回付与日
 - 診断・表示目的のページ URL とページタイトル
 
 ## 保存先

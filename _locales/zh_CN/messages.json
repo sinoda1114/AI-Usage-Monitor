@@ -256,5 +256,35 @@
   },
   "metric_devin_on_demand_balance": {
     "message": "按需余额"
+  },
+  "popup_expiryPrefix": {
+    "message": "到期时间:"
+  },
+  "popup_nextGrantPrefix": {
+    "message": "下次发放:"
+  },
+  "metric_cursor_models": {
+    "message": "Cursor 模型"
+  },
+  "metric_cursor_other_models": {
+    "message": "其他模型"
+  },
+  "metric_cursor_grok_bot": {
+    "message": "Grok Bot（每周）"
+  },
+  "metric_cursor_on_demand": {
+    "message": "按需支出"
+  },
+  "metric_claude_included_credits": {
+    "message": "会话额度"
+  },
+  "metric_claude_usage_credits": {
+    "message": "使用额度"
+  },
+  "metric_claude_monthly_spending": {
+    "message": "每月支出"
+  },
+  "metric_claude_monthly_api_credits": {
+    "message": "API 额度（每月）"
   }
 }

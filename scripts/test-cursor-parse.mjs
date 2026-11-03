@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -66,3 +67,60 @@ if (problems.length > 0) {
   process.exit(1);
 }
 console.log("OK Cursor parse: Total, First-Party Models, and API");
+
+const novemberText =
+  "Back Overview Settings Usage Spending CURRENT PLAN Pro+ $60/mo " +
+  "Usage limits reset on 11月6日 (4 days left) Adjust Plan " +
+  "UPGRADE AVAILABLE Ultra $200/mo Get maximum value with 20x usage limits and early access to advanced features. Upgrade " +
+  "Included in Pro+ Cursor Models · Includes Cursor Grok and Composer 100% used " +
+  "Additional usage beyond limits consumes Other Models quota or on-demand spend. " +
+  "Other Models 100% used Additional usage beyond limits consumes on-demand spend. " +
+  "Grok Bot Included in Pro+. Learn more Weekly usage 8% used Resets 11月7日 (5 days left) " +
+  "Additional usage beyond limits consumes on-demand spend. " +
+  "On-Demand Usage On-Demand $22.63 / $30 Requests stop at this limit. " +
+  "Monthly Limit Set a fixed amount or make it unlimited. Fixed 30 Save";
+
+function collectText(value, candidates = []) {
+  body.innerText = value;
+  sandbox.document.querySelectorAll = () => candidates.map((innerText) => ({ innerText, childElementCount: 0 }));
+  return JSON.parse(JSON.stringify(sandbox.metricsFromBars("cursor")));
+}
+
+const novemberMetrics = collectText(novemberText, [
+  "Cursor Models · Includes Cursor Grok and Composer 100% used",
+  "100% used",
+  "Other Models 100% used",
+  "Weekly usage 8% used",
+]);
+assert.deepEqual(novemberMetrics.map(({ id }) => id), [
+  "cursor-models", "cursor-other-models", "cursor-grok-bot", "cursor-on-demand",
+]);
+assert.deepEqual(novemberMetrics.map(({ usedPercentage }) => usedPercentage), [100, 100, 8, 75]);
+assert.equal(novemberMetrics[0].label, "Cursor Models");
+assert.equal(novemberMetrics[0].resetAt, "11月6日 (4 days left)");
+assert.equal(novemberMetrics[1].resetAt, "11月6日 (4 days left)");
+assert.equal(novemberMetrics[2].label, "Grok Bot");
+assert.equal(novemberMetrics[2].resetAt, "11月7日 (5 days left)");
+assert.equal(novemberMetrics[3].detail, "$22.63 / $30");
+assert.equal(novemberMetrics[3].resetAt, "11月6日 (4 days left)");
+
+const zeroMetrics = collectText(
+  novemberText.replace("Composer 100%", "Composer 0%").replace("$22.63 / $30", "$0 / $30")
+);
+assert.equal(zeroMetrics[0].usedPercentage, 0);
+assert.equal(zeroMetrics[3].usedPercentage, 0);
+assert.equal(zeroMetrics[3].detail, "$0 / $30");
+
+const noWeeklyReset = collectText(novemberText.replace("Resets 11月7日 (5 days left)", ""));
+assert.equal(noWeeklyReset.find(({ id }) => id === "cursor-grok-bot").resetAt, undefined);
+
+const otherModelsOnly = collectText(
+  "Included in Pro+ Other Models 42% used Additional usage beyond limits consumes on-demand spend.",
+  ["Usage 100%", "Other Models 42% used"]
+);
+assert.deepEqual(otherModelsOnly.map(({ id }) => id), ["cursor-other-models"]);
+assert.equal(otherModelsOnly[0].usedPercentage, 42);
+
+const noQuota = collectText("Included in Pro+ Cursor Models Other Models Grok Bot Weekly usage", ["Usage 100%"]);
+assert.deepEqual(noQuota, []);
+console.log("OK Cursor November layout: stable metrics, separate resets, on-demand spending, no duplicate fallback rows");

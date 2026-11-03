@@ -256,5 +256,35 @@
   },
   "metric_devin_on_demand_balance": {
     "message": "オンデマンド残高"
+  },
+  "popup_expiryPrefix": {
+    "message": "有効期限:"
+  },
+  "popup_nextGrantPrefix": {
+    "message": "次回付与:"
+  },
+  "metric_cursor_models": {
+    "message": "Cursor Models"
+  },
+  "metric_cursor_other_models": {
+    "message": "その他のモデル"
+  },
+  "metric_cursor_grok_bot": {
+    "message": "Grok Bot（週間）"
+  },
+  "metric_cursor_on_demand": {
+    "message": "オンデマンド利用額"
+  },
+  "metric_claude_included_credits": {
+    "message": "セッションクレジット"
+  },
+  "metric_claude_usage_credits": {
+    "message": "使用クレジット"
+  },
+  "metric_claude_monthly_spending": {
+    "message": "月間支出"
+  },
+  "metric_claude_monthly_api_credits": {
+    "message": "APIクレジット（月額）"
   }
 }

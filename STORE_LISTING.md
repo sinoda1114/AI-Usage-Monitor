@@ -1,18 +1,27 @@
-# Chrome Web Store 申請メモ（Unlisted）
+# Chrome Web Store 更新・申請メモ（Unlisted）
 
 ストアの入力に使う**文案の控え**と**最低限の手順**です。正本は `PRIVACY.md` と `manifest.json` です。
 
 **申請用 ZIP はローカルで作り、Developer Dashboard からアップロードすれば足ります。** GitHub に ZIP を置く必要はありません。  
 **`PRIVACY.md` だけは**ストアの Privacy policy URL 用に **GitHub 上に置く**のが一般的です（下記 URL）。
 
-## 流れ
+## 既存商品の更新
+
+このプロジェクトは、次の既存商品を更新します。管理画面を表示・案内するときは、このURLを使用します。
+
+- 編集URL: https://chrome.google.com/webstore/devconsole/9bd5043d-f83c-4fe7-8ddf-80dda05ab1fe/ifioneilgbldbkbdhagahemiehhdfoin/edit
+- 商品ID: `ifioneilgbldbkbdhagahemiehhdfoin`
+
+商品名だけで判断せず、商品IDを確認してください。別商品としての新規登録をユーザーが明示しない限り、「New item／新しいアイテム」は使用しません。商品ID `omiljnmibhbfpmnijagaoffgbbhkaaac` は更新先として使用しません。
 
 ```text
 1. ローカルで申請用 ZIP を作る（直下に manifest.json）
-2. https://chrome.google.com/webstore/devconsole → New item → ZIP アップロード
-3. Store listing / Privacy practices を入力
-4. Distribution を Unlisted → Submit for review
+2. 上記の既存商品の編集URLを開く
+3. パッケージ → 新しいパッケージをアップロード → ZIP を選択
+4. バージョンを確認 → Submit for review
 ```
+
+保存済みの掲載情報・プライバシー回答は引き継ぎます。これらが空欄の場合は、入力し直す前に正式な商品IDと一致しているか確認してください。
 
 ## Privacy policy URL（ストア入力用）
 
@@ -131,8 +140,8 @@ Host permissions are required because this extension only reads usage metrics fr
 
 We use these hosts only for:
 • https://cursor.com/* — open or reload the Cursor usage (spending) page and run the usage collector on that page
-• https://chatgpt.com/* — open or reload the ChatGPT Codex usage analytics page and run the collector there
-• https://claude.ai/* — open or reload Claude’s usage settings page and run the collector there
+• https://chatgpt.com/* — open or reload the ChatGPT Codex usage overview page and run the collector there
+• https://claude.ai/* — open or reload Claude’s usage and billing settings pages and read usage metrics, credit balances, monthly API credit grant amounts, and next grant dates shown there
 • https://app.devin.ai/* and https://*.devin.ai/* — when the user enables Devin in Options, open or reload that organization’s official usage page (e.g. …/org/my-org/settings/usage) and run the collector there
 
 Host access is used to find existing tabs, open or reload the correct usage tabs in the background, and register a content script only on those usage pages. The extension does not inject ads or on-page overlays, does not collect passwords or payment data, and does not send any information to external servers.

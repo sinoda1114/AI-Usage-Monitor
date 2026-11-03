@@ -256,5 +256,35 @@
   },
   "metric_devin_on_demand_balance": {
     "message": "온디맨드 잔액"
+  },
+  "popup_expiryPrefix": {
+    "message": "만료:"
+  },
+  "popup_nextGrantPrefix": {
+    "message": "다음 지급:"
+  },
+  "metric_cursor_models": {
+    "message": "Cursor 모델"
+  },
+  "metric_cursor_other_models": {
+    "message": "기타 모델"
+  },
+  "metric_cursor_grok_bot": {
+    "message": "Grok Bot (주간)"
+  },
+  "metric_cursor_on_demand": {
+    "message": "온디맨드 사용 금액"
+  },
+  "metric_claude_included_credits": {
+    "message": "세션 크레딧"
+  },
+  "metric_claude_usage_credits": {
+    "message": "사용 크레딧"
+  },
+  "metric_claude_monthly_spending": {
+    "message": "월간 지출"
+  },
+  "metric_claude_monthly_api_credits": {
+    "message": "API 크레딧 (월간)"
   }
 }

@@ -256,5 +256,35 @@
   },
   "metric_devin_on_demand_balance": {
     "message": "On-demand balance"
+  },
+  "popup_expiryPrefix": {
+    "message": "Expires:"
+  },
+  "popup_nextGrantPrefix": {
+    "message": "Next grant:"
+  },
+  "metric_cursor_models": {
+    "message": "Cursor Models"
+  },
+  "metric_cursor_other_models": {
+    "message": "Other Models"
+  },
+  "metric_cursor_grok_bot": {
+    "message": "Grok Bot (weekly)"
+  },
+  "metric_cursor_on_demand": {
+    "message": "On-demand spending"
+  },
+  "metric_claude_included_credits": {
+    "message": "Session credits"
+  },
+  "metric_claude_usage_credits": {
+    "message": "Usage credits"
+  },
+  "metric_claude_monthly_spending": {
+    "message": "Monthly spending"
+  },
+  "metric_claude_monthly_api_credits": {
+    "message": "API credits (monthly)"
   }
 }

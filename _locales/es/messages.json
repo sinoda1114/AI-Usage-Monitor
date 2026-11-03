@@ -256,5 +256,35 @@
   },
   "metric_devin_on_demand_balance": {
     "message": "Saldo bajo demanda"
+  },
+  "popup_expiryPrefix": {
+    "message": "Vence:"
+  },
+  "popup_nextGrantPrefix": {
+    "message": "Próxima asignación:"
+  },
+  "metric_cursor_models": {
+    "message": "Modelos de Cursor"
+  },
+  "metric_cursor_other_models": {
+    "message": "Otros modelos"
+  },
+  "metric_cursor_grok_bot": {
+    "message": "Grok Bot (semanal)"
+  },
+  "metric_cursor_on_demand": {
+    "message": "Gasto bajo demanda"
+  },
+  "metric_claude_included_credits": {
+    "message": "Créditos de sesión"
+  },
+  "metric_claude_usage_credits": {
+    "message": "Créditos de uso"
+  },
+  "metric_claude_monthly_spending": {
+    "message": "Gasto mensual"
+  },
+  "metric_claude_monthly_api_credits": {
+    "message": "Créditos API (mensual)"
   }
 }

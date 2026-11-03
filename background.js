@@ -3,11 +3,12 @@ void initI18n();
 
 const STATIC_USAGE_URL_BY_PROVIDER = {
   cursor: "https://cursor.com/dashboard/spending",
-  codex: "https://chatgpt.com/codex/cloud/settings/analytics#usage",
+  codex: "https://chatgpt.com/settings/usage?tab=overview",
   claude: "https://claude.ai/new#settings/usage",
 };
 
 const CLAUDE_USAGE_URL = "https://claude.ai/new#settings/usage";
+const CLAUDE_BILLING_URL = "https://claude.ai/new#settings/billing";
 
 function isClaudeUsagePageUrl(tabUrl) {
   if (!tabUrl) return false;
@@ -17,6 +18,17 @@ function isClaudeUsagePageUrl(tabUrl) {
     if (/\/settings\/usage/i.test(u.pathname)) return true;
     if (/settings\/usage/i.test(u.hash || "")) return true;
     return false;
+  } catch {
+    return false;
+  }
+}
+
+function isClaudeBillingPageUrl(tabUrl) {
+  if (!tabUrl) return false;
+  try {
+    const u = new URL(tabUrl);
+    return u.hostname === "claude.ai" &&
+      (/^\/(?:new\/)?settings\/billing\/?$/i.test(u.pathname) || /^#\/?settings\/billing\/?$/i.test(u.hash));
   } catch {
     return false;
   }
@@ -99,6 +111,7 @@ async function getCollectorUrls() {
   for (const [provider, url] of Object.entries(STATIC_USAGE_URL_BY_PROVIDER)) {
     if (isProviderHiddenFromPrefs(prefs, provider)) continue;
     urls.push(url);
+    if (provider === "claude") urls.push(CLAUDE_BILLING_URL);
   }
 
   if (!isProviderHiddenFromPrefs(prefs, "devin")) {
@@ -121,6 +134,7 @@ const COLLECTOR_MATCHES = [
   "https://cursor.com/*/dashboard/spending*",
   "https://cursor.com/dashboard/spending*",
   "https://chatgpt.com/codex/cloud/settings/analytics*",
+  "https://chatgpt.com/settings/usage*",
   "https://claude.ai/*",
   "https://app.devin.ai/*",
 ];
@@ -136,8 +150,8 @@ function isCollectorTabUrl(url) {
   try {
     const u = new URL(url);
     if ((u.hostname === "cursor.com" || u.hostname.endsWith(".cursor.com")) && /\/dashboard\/spending/i.test(u.pathname)) return true;
-    if ((u.hostname === "chatgpt.com" || u.hostname.endsWith(".chatgpt.com")) && u.pathname.includes("/codex/")) return true;
-    if (u.hostname === "claude.ai" && isClaudeUsagePageUrl(url)) return true;
+    if (u.hostname === "chatgpt.com" && (/^\/settings\/usage\/?$/.test(u.pathname) || u.href.includes("/codex/"))) return true;
+    if (u.hostname === "claude.ai" && (isClaudeUsagePageUrl(url) || isClaudeBillingPageUrl(url))) return true;
     if (
       (u.hostname === "app.devin.ai" || u.hostname.endsWith(".devin.ai")) &&
       /\/org\/[^/]+\//.test(u.pathname)
@@ -275,7 +289,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         const urls = await getCollectorUrls();
         sendResponse({ ok: true, started: true, urls });
-        void refreshAllUsagePages().catch(() => {});
+        void refreshAllUsagePages({ forceBilling: true }).catch(() => {});
         if (sender.tab?.id) {
           void chrome.tabs.sendMessage(sender.tab.id, {
             type: "AI_USAGE_REFRESH_STARTED",
@@ -326,7 +340,15 @@ async function getLocalUsageStore() {
   return stored[STORE_KEY] ?? { updatedAt: null, providers: {} };
 }
 
-async function saveLocalSnapshot(snapshot) {
+let snapshotSaveQueue = Promise.resolve();
+
+function saveLocalSnapshot(snapshot) {
+  const save = snapshotSaveQueue.then(() => persistLocalSnapshot(snapshot));
+  snapshotSaveQueue = save.catch(() => {});
+  return save;
+}
+
+async function persistLocalSnapshot(snapshot) {
   if (!snapshot?.provider) return getLocalUsageStore();
   const current = await getLocalUsageStore();
   const currentProvider = current.providers?.[snapshot.provider];
@@ -337,11 +359,31 @@ async function saveLocalSnapshot(snapshot) {
     return current;
   }
 
+  let providerSnapshot = snapshot;
+  if (snapshot.provider === "claude" && hasMetrics) {
+    const isBillingMetric = (metric) => metric.id === "claude-monthly-api-credits";
+    const previousMetrics = Array.isArray(currentProvider?.metrics) ? currentProvider.metrics : [];
+    if (snapshot.scope === "billing") {
+      const usageMetrics = previousMetrics.filter((metric) => !isBillingMetric(metric));
+      providerSnapshot = {
+        ...(usageMetrics.length > 0 ? currentProvider : snapshot),
+        metrics: [...usageMetrics, ...snapshot.metrics.filter(isBillingMetric)],
+        billingCollectedAt: snapshot.collectedAt,
+      };
+    } else {
+      providerSnapshot = {
+        ...snapshot,
+        metrics: [...snapshot.metrics.filter((metric) => !isBillingMetric(metric)), ...previousMetrics.filter(isBillingMetric)],
+        billingCollectedAt: currentProvider?.billingCollectedAt,
+      };
+    }
+  }
+
   const next = {
     updatedAt: new Date().toISOString(),
     providers: {
       ...(current.providers ?? {}),
-      [snapshot.provider]: snapshot,
+      [snapshot.provider]: providerSnapshot,
     },
   };
   await chrome.storage.local.set({ [STORE_KEY]: next });
@@ -349,12 +391,22 @@ async function saveLocalSnapshot(snapshot) {
   return next;
 }
 
-async function refreshAllUsagePages() {
+async function refreshAllUsagePages({ forceBilling = false } = {}) {
   if (await isPaused()) return false;
   const urls = await getCollectorUrls();
+  const store = await getLocalUsageStore();
+  const billingRefresh = await chrome.storage.local.get("claudeBillingRefreshAt");
+  const billingAge = Date.now() - Math.max(
+    Date.parse(store.providers?.claude?.billingCollectedAt ?? "") || 0,
+    Number(billingRefresh.claudeBillingRefreshAt) || 0
+  );
   for (const url of urls) {
+    if (url === CLAUDE_BILLING_URL && !forceBilling && billingAge >= 0 && billingAge < 86400000) continue;
     try {
       await openOrFocusCollectorTab(url);
+      if (url === CLAUDE_BILLING_URL) {
+        await chrome.storage.local.set({ claudeBillingRefreshAt: Date.now() });
+      }
     } catch (error) {
       logBackgroundError(`refresh failed for ${url}`, error);
     }
@@ -376,11 +428,30 @@ async function openOrFocusCollectorTab(url) {
   const baseNoHash = url.split("#")[0];
   let matching;
 
-  if (isCursorUsageCollectorUrl(baseNoHash)) {
+  if (url === STATIC_USAGE_URL_BY_PROVIDER.codex) {
+    const codexTabs = await chrome.tabs.query({ url: "https://chatgpt.com/*" });
+    matching = codexTabs.find((tab) => (tab.pendingUrl || tab.url)?.split("#")[0] === baseNoHash) ??
+      codexTabs.find((tab) => {
+        try {
+          const u = new URL(tab.pendingUrl || tab.url);
+          return u.hostname === "chatgpt.com" &&
+            /^\/(?:settings\/usage|codex\/cloud\/settings\/analytics)\/?$/.test(u.pathname);
+        } catch {
+          return false;
+        }
+      });
+    if (matching?.id) {
+      if (matching.pendingUrl?.split("#")[0] === baseNoHash) return;
+      if (matching.url?.split("#")[0] !== baseNoHash) {
+        await chrome.tabs.update(matching.id, { url, active: false });
+        return;
+      }
+    }
+  } else if (isCursorUsageCollectorUrl(baseNoHash)) {
     const cursorTabs = await chrome.tabs.query({ url: "https://cursor.com/*" });
     matching = cursorTabs.find((tab) => isCursorSpendingPageUrl(tab.url));
   } else if (url.includes("claude.ai")) {
-    await openOrFocusClaudeCollectorTab();
+    await openOrFocusClaudeCollectorTab(url);
     return;
   } else if (devinOrgSlugFromAppUrl(baseNoHash)) {
     await openOrFocusDevinCollectorTab(baseNoHash);
@@ -445,26 +516,28 @@ function originPattern(url) {
   return `${parsed.origin}${parsed.pathname.replace(/\/[^/]*$/, "")}`;
 }
 
-async function openOrFocusClaudeCollectorTab() {
-  const claudeTabs = await chrome.tabs.query({ url: "https://claude.ai/*" });
-  const usageTab = claudeTabs.find((tab) => isClaudeUsagePageUrl(tab.url));
+async function openOrFocusClaudeCollectorTab(targetUrl = CLAUDE_USAGE_URL) {
+  const claudeTabs = await chrome.tabs.query({});
+  const isTargetPage = isClaudeBillingPageUrl(targetUrl) ? isClaudeBillingPageUrl : isClaudeUsagePageUrl;
+  const usageTab = claudeTabs.find((tab) => isTargetPage(tab.pendingUrl || tab.url));
 
   if (usageTab?.id) {
+    if (isTargetPage(usageTab.pendingUrl)) return;
     await chrome.tabs.reload(usageTab.id);
     return;
   }
 
   try {
-    await chrome.tabs.create({ url: CLAUDE_USAGE_URL, active: false });
+    await chrome.tabs.create({ url: targetUrl, active: false });
   } catch (error) {
     const message = String(error);
     if (!message.includes("No current window")) throw error;
 
     const normalWindows = await chrome.windows.getAll({ populate: false, windowTypes: ["normal"] }).catch(() => []);
     if (normalWindows.length === 0) {
-      await chrome.windows.create({ url: CLAUDE_USAGE_URL, focused: false });
+      await chrome.windows.create({ url: targetUrl, focused: false });
     } else {
-      await chrome.tabs.create({ url: CLAUDE_USAGE_URL, active: false, windowId: normalWindows[0].id });
+      await chrome.tabs.create({ url: targetUrl, active: false, windowId: normalWindows[0].id });
     }
   }
 }
