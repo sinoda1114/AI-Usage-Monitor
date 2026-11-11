@@ -119,3 +119,18 @@ test("保存が失敗しても後続snapshotは保存できる", async () => {
   await save(billing());
   assert.equal(current().providers.claude.metrics[0].detail, "$200");
 });
+
+test("使用量画面の後続更新がAPIの週間とFableを消さない", async () => {
+  const { save, current } = background();
+  await save({ ...usage(), scope: "limits", source: "claude-api", metrics: [
+    { id: "claude-weekly", usedPercentage: 43 }, { id: "claude-fable", usedPercentage: 63 },
+  ] });
+  await save({ ...usage(42), collectedAt: "2026-11-03T12:00:00Z", metrics: [
+    { id: "claude-weekly", usedPercentage: 42 }, { id: "claude-usage-credits", detail: "$5" },
+  ] });
+  const claude = current().providers.claude;
+  assert.equal(claude.metrics.find((m) => m.id === "claude-weekly").usedPercentage, 43);
+  assert.equal(claude.metrics.find((m) => m.id === "claude-fable").usedPercentage, 63);
+  assert.equal(claude.metrics.find((m) => m.id === "claude-usage-credits").detail, "$5");
+  assert.equal(claude.collectedAt, "2026-11-03T10:00:00Z");
+});

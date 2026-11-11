@@ -286,5 +286,8 @@
   },
   "metric_claude_monthly_api_credits": {
     "message": "APIクレジット（月額）"
+  },
+  "popup_claudeLimitsError": {
+    "message": "Claude の使用率を更新できません。ログイン状態を確認してください。表示中の数値は前回の取得値です。"
   }
 }

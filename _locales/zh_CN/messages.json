@@ -286,5 +286,8 @@
   },
   "metric_claude_monthly_api_credits": {
     "message": "API 额度（每月）"
+  },
+  "popup_claudeLimitsError": {
+    "message": "无法更新 Claude 使用率。请检查登录状态。显示的是上次获取的数值。"
   }
 }

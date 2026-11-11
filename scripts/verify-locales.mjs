@@ -13,7 +13,9 @@ const base = JSON.parse(readFileSync(join(localesDir, "en", "messages.json"), "u
 const baseKeys = Object.keys(base).sort();
 
 let failed = 0;
-for (const locale of readdirSync(localesDir)) {
+for (const entry of readdirSync(localesDir, { withFileTypes: true })) {
+  if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+  const locale = entry.name;
   const path = join(localesDir, locale, "messages.json");
   const data = JSON.parse(readFileSync(path, "utf8"));
   const keys = Object.keys(data).sort();

@@ -7,12 +7,12 @@ const source = fs.readFileSync(new URL("../background.js", import.meta.url), "ut
 const usageUrl = "https://claude.ai/new#settings/usage";
 const billingUrl = "https://claude.ai/new#settings/billing";
 
-function backgroundWithTabs(initialTabs = [], stored = {}) {
+function backgroundWithTabs(initialTabs = [], stored = {}, fetchImpl = async () => { throw new Error("未ログイン"); }) {
   const tabs = initialTabs.map((tab) => ({ ...tab }));
   const calls = { create: [], reload: [] };
   const event = () => ({ addListener() {} });
   const sandbox = {
-    console, URL, Date,
+    console: { ...console, warn() {} }, URL, Date, fetch: fetchImpl,
     importScripts() {}, initI18n: async () => {},
     chrome: {
       runtime: { onInstalled: event(), onStartup: event(), onMessage: event() },
@@ -95,9 +95,9 @@ test("自動巡回は取得済み請求情報を24時間保持し手動更新で
   ], { popupProviderPrefs: { cursor: { visible: false }, codex: { visible: false }, devin: { visible: false } },
     aiUsageStore: { providers: { claude: { billingCollectedAt: new Date().toISOString() } } } });
   await sandbox.refreshAllUsagePages();
-  assert.deepEqual(calls.reload, [1]);
+  assert.deepEqual(calls.reload, []);
   await sandbox.refreshAllUsagePages({ forceBilling: true });
-  assert.deepEqual(calls.reload, [1, 1, 2]);
+  assert.deepEqual(calls.reload, [2]);
 });
 
 test("24時間経過した請求情報は自動更新する", async () => {
@@ -118,4 +118,42 @@ test("未リンクなどで指標がなくても請求画面を毎分再読み�
   assert.deepEqual(calls.reload.filter((id) => id === 2), [2]);
   await sandbox.refreshAllUsagePages({ forceBilling: true });
   assert.deepEqual(calls.reload.filter((id) => id === 2), [2, 2]);
+});
+
+test("Claude週間とFableをAPIで取得し使用量タブを開かず既存情報を保持する", async () => {
+  const responses = [
+    [{ uuid: "test-org", capabilities: ["chat"] }],
+    { limits: [
+      { kind: "weekly_all", percent: 43, resets_at: "2026-11-14T16:00:00Z" },
+      { kind: "weekly_scoped", percent: 63, resets_at: "2026-11-14T16:00:00Z", scope: { model: { display_name: "Fable" } } },
+    ] },
+  ];
+  const requests = [];
+  const stored = {
+    popupProviderPrefs: { cursor: { visible: false }, codex: { visible: false }, devin: { visible: false } },
+    aiUsageStore: { providers: { claude: { metrics: [{ id: "claude-usage-credits", detail: "$5" }, { id: "claude-monthly-api-credits", detail: "$200" }], billingCollectedAt: new Date().toISOString() } } },
+  };
+  const { sandbox, calls } = backgroundWithTabs([], stored, async (url, options) => {
+    requests.push({ url, options });
+    return { ok: true, json: async () => responses.shift() };
+  });
+  await sandbox.refreshAllUsagePages();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].options.credentials, "include");
+  assert.equal(calls.create.some((tab) => tab.url === usageUrl), false);
+  const metrics = stored.aiUsageStore.providers.claude.metrics;
+  assert.equal(metrics.find((m) => m.id === "claude-weekly")?.usedPercentage, 43);
+  assert.equal(metrics.find((m) => m.id === "claude-fable")?.usedPercentage, 63);
+  assert.equal(metrics.find((m) => m.id === "claude-usage-credits")?.detail, "$5");
+  assert.equal(metrics.find((m) => m.id === "claude-monthly-api-credits")?.detail, "$200");
+});
+
+test("認証エラーでは使用量タブを開かず既存の取得値を保持する", async () => {
+  const stored = { popupProviderPrefs: { cursor: { visible: false }, codex: { visible: false }, devin: { visible: false } },
+    aiUsageStore: { providers: { claude: { metrics: [{ id: "claude-weekly", usedPercentage: 43 }], billingCollectedAt: new Date().toISOString() } } } };
+  const { sandbox, calls } = backgroundWithTabs([], stored, async () => ({ ok: false, status: 401 }));
+  await sandbox.refreshAllUsagePages();
+  assert.equal(calls.create.some((tab) => tab.url === usageUrl), false);
+  assert.equal(stored.aiUsageStore.providers.claude.metrics[0].usedPercentage, 43);
+  assert.equal(stored.aiUsageStore.providers.claude.limitsError, true);
 });

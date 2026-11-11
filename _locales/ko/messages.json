@@ -286,5 +286,8 @@
   },
   "metric_claude_monthly_api_credits": {
     "message": "API 크레딧 (월간)"
+  },
+  "popup_claudeLimitsError": {
+    "message": "Claude 사용량을 업데이트하지 못했습니다. 로그인 상태를 확인하세요. 표시된 값은 이전에 가져온 값입니다."
   }
 }

@@ -286,5 +286,8 @@
   },
   "metric_claude_monthly_api_credits": {
     "message": "Créditos API (mensual)"
+  },
+  "popup_claudeLimitsError": {
+    "message": "No se pudo actualizar el uso de Claude. Comprueba tu sesión. Los valores mostrados son de la actualización anterior."
   }
 }

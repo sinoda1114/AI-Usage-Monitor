@@ -192,6 +192,11 @@ function normalizeResetValue(rawValue, metric) {
   let value = String(rawValue || "").trim();
   if (!value) return "";
 
+  if (/^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return formatResetDateTime(date, metric);
+  }
+
   value = value
     .replace(/^(?:reset|リセット)[:：]\s*/i, "")
     .replace(/\s*(?:にリセット|に reset)$/i, "")
@@ -448,6 +453,7 @@ function providerCard(providerKey, snapshot) {
   return `
     <article class="provider ${providerUi.className}">
       <h2>${providerIconMarkup(providerUi)}<span>${escapeHtml(providerName)}</span></h2>
+      ${providerKey === "claude" && snapshot?.limitsError ? `<div class="meta">${escapeHtml(t("popup_claudeLimitsError"))}</div>` : ""}
       ${body}
     </article>
   `;

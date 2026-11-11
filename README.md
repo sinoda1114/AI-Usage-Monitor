@@ -21,9 +21,9 @@ Cursor・Codex・Claude の公式サイトにある**使用量のページ**に�
 
 まず配布用 ZIP を入手します。
 
-- **Chrome Web Store 申請用 ZIP（`manifest.json` の `version` と一致するファイル名）:** ローカルの `releases/ai-usage-monitor-store-v0.5.20.zip` を使うか、ルートで `python scripts/package-store-zip.py` を実行して生成してください（`usage-collector.js`・`i18n.js`・`_locales`・アイコン等を含む申請用の一式です）。
+- **Chrome Web Store 申請用 ZIP（`manifest.json` の `version` と一致するファイル名）:** ローカルの `releases/ai-usage-monitor-store-v0.5.21.zip` を使うか、ルートで `python scripts/package-store-zip.py` を実行して生成してください（`usage-collector.js`・`i18n.js`・`_locales`・アイコン等を含む申請用の一式です）。
 - **手早く直リンクする場合（`main` に ZIP が含まれているとき）:**  
-  `https://github.com/sinoda1114/AI-Usage-Monitor/raw/main/releases/ai-usage-monitor-store-v0.5.20.zip`
+  `https://github.com/sinoda1114/AI-Usage-Monitor/raw/main/releases/ai-usage-monitor-store-v0.5.21.zip`
 - **別バージョンや Release 資産を探す場合:** [GitHub の Releases 一覧](https://github.com/sinoda1114/AI-Usage-Monitor/releases)
 
 1. 上のリンクから **ZIP をダウンロードして展開する**（中に `manifest.json` などが並んだフォルダができます）。
@@ -33,8 +33,8 @@ Cursor・Codex・Claude の公式サイトにある**使用量のページ**に�
 
 ## 使い方
 
-1. 拡張を入れると、各サービスの**使用量用のタブ**を開いたうえで（まだ無ければ開き、あれば再読み込みして）数字を取りに行きます。**タブは取得後も閉じません**（開きっぱなしです）。ポップアップで**停止**にしているあいだは巡回しません。**再開**でまた始まります。
-   - Claude は使用量と請求のタブを各1枚再利用します。請求画面の月間APIクレジット付与額と次回付与日も表示します。請求画面の自動更新は1日1回、ポップアップの手動更新では毎回実行します。
+1. 拡張は各サービスの使用量を定期的に取得します。Claude の週間使用率と Fable は、使用量タブを開かずに取得します。他の対象ページは必要に応じて開くか再読み込みし、取得後も閉じません。ポップアップで**停止**にしているあいだは巡回しません。**再開**でまた始まります。
+   - Claude の請求画面はタブを1枚再利用し、月間APIクレジット付与額と次回付与日を表示します。請求画面の自動更新は1日1回、ポップアップの手動更新では毎回実行します。
    - Claude の付属セッションクレジットは「残り / 総額」と有効期限を表示します。月間APIクレジットは付与額であり、現在の残高ではありません。画面にない項目は表示しません。
 2. **ツールバーのアイコン**を押すと、いま保存されている内容がポップアップに出ます。
 3. ポップアップの **「設定」** からオプションを開けます。下の画面のとおりです。

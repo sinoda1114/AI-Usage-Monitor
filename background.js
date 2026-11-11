@@ -354,7 +354,7 @@ async function persistLocalSnapshot(snapshot) {
   const currentProvider = current.providers?.[snapshot.provider];
   const hasMetrics = Array.isArray(snapshot.metrics) && snapshot.metrics.length > 0;
   const currentHasMetrics = Array.isArray(currentProvider?.metrics) && currentProvider.metrics.length > 0;
-  if (!hasMetrics && currentHasMetrics) {
+  if (!hasMetrics && currentHasMetrics && snapshot.scope !== "limits-error") {
     latestStore = current;
     return current;
   }
@@ -362,21 +362,43 @@ async function persistLocalSnapshot(snapshot) {
   let providerSnapshot = snapshot;
   if (snapshot.provider === "claude" && hasMetrics) {
     const isBillingMetric = (metric) => metric.id === "claude-monthly-api-credits";
+    const isLimitMetric = (metric) => metric.id === "claude-weekly" || metric.id === "claude-fable";
     const previousMetrics = Array.isArray(currentProvider?.metrics) ? currentProvider.metrics : [];
-    if (snapshot.scope === "billing") {
+    if (snapshot.scope === "limits") {
+      providerSnapshot = {
+        ...currentProvider,
+        ...snapshot,
+        scope: "usage",
+        metrics: [...snapshot.metrics, ...previousMetrics.filter((metric) => !isLimitMetric(metric))],
+        billingCollectedAt: currentProvider?.billingCollectedAt,
+        limitsCollectedAt: snapshot.collectedAt,
+        limitsError: false,
+      };
+    } else if (snapshot.scope === "billing") {
       const usageMetrics = previousMetrics.filter((metric) => !isBillingMetric(metric));
       providerSnapshot = {
         ...(usageMetrics.length > 0 ? currentProvider : snapshot),
         metrics: [...usageMetrics, ...snapshot.metrics.filter(isBillingMetric)],
         billingCollectedAt: snapshot.collectedAt,
+        limitsError: currentProvider?.limitsError,
       };
     } else {
       providerSnapshot = {
         ...snapshot,
-        metrics: [...snapshot.metrics.filter((metric) => !isBillingMetric(metric)), ...previousMetrics.filter(isBillingMetric)],
+        metrics: [
+          ...snapshot.metrics.filter((metric) => !isBillingMetric(metric) && !(currentProvider?.limitsCollectedAt && isLimitMetric(metric))),
+          ...previousMetrics.filter((metric) => isBillingMetric(metric) || (currentProvider?.limitsCollectedAt && isLimitMetric(metric))),
+        ],
         billingCollectedAt: currentProvider?.billingCollectedAt,
+        limitsCollectedAt: currentProvider?.limitsCollectedAt,
+        limitsError: currentProvider?.limitsError,
+        collectedAt: currentProvider?.limitsCollectedAt || snapshot.collectedAt,
       };
     }
+  }
+  if (snapshot.provider === "claude" && snapshot.scope === "limits-error") {
+    providerSnapshot = { ...snapshot, ...currentProvider, scope: "usage", limitsError: true,
+      metrics: currentProvider?.metrics || [] };
   }
 
   const next = {
@@ -391,6 +413,36 @@ async function persistLocalSnapshot(snapshot) {
   return next;
 }
 
+async function refreshClaudeLimits() {
+  async function getJson(url) {
+    const response = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+    if (!response.ok) throw new Error(`Claude API returned ${response.status}`);
+    return response.json();
+  }
+  const organizations = await getJson("https://claude.ai/api/organizations");
+  if (!Array.isArray(organizations)) throw new Error("Claude organization response is invalid");
+  const org = organizations.find((item) => item?.uuid && item.capabilities?.includes("chat"));
+  if (!org) throw new Error("Claude chat organization not found");
+  const usage = await getJson(`https://claude.ai/api/organizations/${encodeURIComponent(org.uuid)}/usage`);
+  if (!Array.isArray(usage?.limits)) throw new Error("Claude usage limits are unavailable");
+  const weekly = usage.limits.find((limit) => limit.kind === "weekly_all");
+  const fable = usage.limits.find((limit) => limit.kind === "weekly_scoped" && /^fable$/i.test(limit.scope?.model?.display_name || ""));
+  function metric(limit, id, label) {
+    if (!limit || typeof limit.percent !== "number" || !Number.isFinite(limit.percent) || limit.percent < 0 || limit.percent > 100) return null;
+    return { id, label, usedPercentage: limit.percent, resetAt: limit.resets_at || null };
+  }
+  const weeklyMetric = metric(weekly, "claude-weekly", "週間制限");
+  if (!weeklyMetric) throw new Error("Claude weekly usage is unavailable");
+  const metrics = [weeklyMetric];
+  if (fable) {
+    const fableMetric = metric(fable, "claude-fable", "Fable");
+    if (!fableMetric) throw new Error("Claude Fable usage is invalid");
+    metrics.push(fableMetric);
+  }
+  await saveLocalSnapshot({ provider: "claude", scope: "limits", name: "Claude", url: CLAUDE_USAGE_URL,
+    title: "Claude", source: "claude-api", collectedAt: new Date().toISOString(), status: "ok", metrics });
+}
+
 async function refreshAllUsagePages({ forceBilling = false } = {}) {
   if (await isPaused()) return false;
   const urls = await getCollectorUrls();
@@ -403,12 +455,17 @@ async function refreshAllUsagePages({ forceBilling = false } = {}) {
   for (const url of urls) {
     if (url === CLAUDE_BILLING_URL && !forceBilling && billingAge >= 0 && billingAge < 86400000) continue;
     try {
-      await openOrFocusCollectorTab(url);
+      if (url === CLAUDE_USAGE_URL) await refreshClaudeLimits();
+      else await openOrFocusCollectorTab(url);
       if (url === CLAUDE_BILLING_URL) {
         await chrome.storage.local.set({ claudeBillingRefreshAt: Date.now() });
       }
     } catch (error) {
       logBackgroundError(`refresh failed for ${url}`, error);
+      if (url === CLAUDE_USAGE_URL) {
+        await saveLocalSnapshot({ provider: "claude", scope: "limits-error", name: "Claude", url: CLAUDE_USAGE_URL,
+          source: "claude-api", collectedAt: null, metrics: [] });
+      }
     }
   }
   return true;

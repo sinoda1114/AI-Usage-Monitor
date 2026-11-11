@@ -4,7 +4,7 @@ AI Usage Monitor is a Chrome extension that displays usage information from Curs
 
 ## Information handled by this extension
 
-This extension reads usage metrics from the supported services' official usage surfaces. Where available, it prefers the same-origin usage JSON responses those pages already load in your logged-in session; otherwise it reads metrics displayed on the page.
+This extension reads usage metrics from the supported services' usage pages and usage JSON responses in your logged-in session. Claude weekly and Fable usage is requested by the background service worker without opening a usage page; other metrics may be read from their pages.
 
 - Cursor usage / spending pages
 - ChatGPT Codex usage overview page
@@ -61,7 +61,7 @@ AI Usage Monitor は、Cursor・Codex・Claude の使用量情報を Chrome の�
 
 ## この拡張が扱う情報
 
-この拡張は、対応サービスの公式使用量画面から情報を読み取ります。可能な場合は、ログイン済みセッションでそれらのページが既に取得している同一オリジンの使用量 JSON を優先し、取れない場合はページ上の表示を読み取ります。
+この拡張は、対応サービスの使用量画面やログイン済みセッションの使用量 JSON から情報を読み取ります。Claude の週間使用率と Fable は、使用量ページを開かず拡張のバックグラウンドから取得します。その他の項目は画面から読み取る場合があります。
 
 - Cursor の使用量 / spending ページ
 - ChatGPT Codex の使用状況の概要ページ
