@@ -78,8 +78,8 @@ async function resolveProvider() {
   try {
     const u = new URL(href);
 
-    if (u.hostname.includes("cursor.com")) return "cursor";
-    if (href.includes("chatgpt.com/codex")) return "codex";
+    if (u.hostname === "cursor.com" || u.hostname.endsWith(".cursor.com")) return "cursor";
+    if ((u.hostname === "chatgpt.com" || u.hostname.endsWith(".chatgpt.com")) && u.pathname.startsWith("/codex")) return "codex";
     if (isClaudeUsagePage(href)) return "claude";
 
     if (!isDevinHost(u.hostname)) return null;
