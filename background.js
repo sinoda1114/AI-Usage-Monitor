@@ -135,8 +135,8 @@ function isCollectorTabUrl(url) {
   if (!url) return false;
   try {
     const u = new URL(url);
-    if (u.hostname.includes("cursor.com") && /\/dashboard\/spending/i.test(u.pathname)) return true;
-    if (u.hostname.includes("chatgpt.com") && u.href.includes("/codex/")) return true;
+    if ((u.hostname === "cursor.com" || u.hostname.endsWith(".cursor.com")) && /\/dashboard\/spending/i.test(u.pathname)) return true;
+    if ((u.hostname === "chatgpt.com" || u.hostname.endsWith(".chatgpt.com")) && u.pathname.includes("/codex/")) return true;
     if (u.hostname === "claude.ai" && isClaudeUsagePageUrl(url)) return true;
     if (
       (u.hostname === "app.devin.ai" || u.hostname.endsWith(".devin.ai")) &&
