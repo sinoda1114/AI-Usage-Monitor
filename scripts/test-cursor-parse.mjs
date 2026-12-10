@@ -124,3 +124,13 @@ assert.equal(otherModelsOnly[0].usedPercentage, 42);
 const noQuota = collectText("Included in Pro+ Cursor Models Other Models Grok Bot Weekly usage", ["Usage 100%"]);
 assert.deepEqual(noQuota, []);
 console.log("OK Cursor November layout: stable metrics, separate resets, on-demand spending, no duplicate fallback rows");
+
+const v2 = collectText(
+  "Usage & Billing Overview Pro+ $60/mo. Renews Jan 6, 2027 " +
+  "13 % of Grok Models Resets Jan 6, 2027 (UTC) 21% of Other Models Monthly included usage " +
+  "On-demand usage Dec 6, 2026 - Dec 10, 2026 $2.50 / $10.00 Subtotal $2.50"
+);
+assert.deepEqual(v2.map(({ id }) => id), ["cursor-grok-models", "cursor-other-models", "cursor-on-demand"]);
+assert.deepEqual(v2.map(({ usedPercentage }) => usedPercentage), [13, 21, 25]);
+assert.equal(v2[0].resetAt, "2027-01-06T00:00:00.000Z");
+assert.equal(v2[2].detail, "$2.50 / $10.00");

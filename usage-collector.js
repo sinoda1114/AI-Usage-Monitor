@@ -224,6 +224,26 @@ function metricsFromBars(provider) {
   const resetAt = findReset(text);
 
   if (provider === "cursor") {
+    if (/\bof\s+Grok\s+Models\b/i.test(text) && /\bMonthly\s+included\s+usage\b/i.test(text)) {
+      const reset = text.match(/\bResets\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})\s*\(UTC\)/i);
+      const resetMs = reset ? Date.parse(`${reset[1]} 00:00:00 UTC`) : NaN;
+      const resetAt = Number.isFinite(resetMs) ? new Date(resetMs).toISOString() : undefined;
+      for (const [id, label, pattern] of [
+        ["cursor-grok-models", "Grok Models", /(\d{1,3})\s*%\s+of\s+Grok\s+Models\b/i],
+        ["cursor-other-models", "Other Models", /(\d{1,3})\s*%\s+of\s+Other\s+Models\b/i],
+      ]) {
+        const match = text.match(pattern);
+        if (match && Number(match[1]) <= 100) metrics.push({ id, label, usedPercentage: Number(match[1]), resetAt });
+      }
+      const onDemand = text.match(/\bOn-demand\s+usage\b[\s\S]*?\$([\d,]+(?:\.\d+)?)\s*\/\s*\$([\d,]+(?:\.\d+)?)/i);
+      if (onDemand) {
+        const used = Number(onDemand[1].replace(/,/g, ""));
+        const limit = Number(onDemand[2].replace(/,/g, ""));
+        metrics.push({ id: "cursor-on-demand", label: "On-Demand", usedPercentage: limit > 0 ? Math.min(100, Math.round(used / limit * 100)) : null,
+          resetAt, detail: `$${onDemand[1]} / $${onDemand[2]}` });
+      }
+      return metrics;
+    }
     const planText = text.split(/\bGrok\s+Bot\b|\bOn-Demand\s+Usage\b/i)[0];
     const cursorReset = findCursorReset(planText);
     if (/\bCursor\s+Models\b|\bOther\s+Models\b|\bGrok\s+Bot\b/i.test(text)) {

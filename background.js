@@ -133,6 +133,7 @@ const LEGACY_COLLECTOR_SCRIPT_IDS = [COLLECTOR_SCRIPT_ID, "ai-usage-collector-le
 const COLLECTOR_MATCHES = [
   "https://cursor.com/*/dashboard/spending*",
   "https://cursor.com/dashboard/spending*",
+  "https://cursor.com/v2/billing*",
   "https://chatgpt.com/codex/cloud/settings/analytics*",
   "https://chatgpt.com/settings/usage*",
   "https://claude.ai/*",
@@ -149,7 +150,7 @@ function isCollectorTabUrl(url) {
   if (!url) return false;
   try {
     const u = new URL(url);
-    if ((u.hostname === "cursor.com" || u.hostname.endsWith(".cursor.com")) && /\/dashboard\/spending/i.test(u.pathname)) return true;
+    if (u.hostname === "cursor.com" && isCursorSpendingPathname(u.pathname)) return true;
     if (u.hostname === "chatgpt.com" && (/^\/settings\/usage\/?$/.test(u.pathname) || u.href.includes("/codex/"))) return true;
     if (u.hostname === "claude.ai" && (isClaudeUsagePageUrl(url) || isClaudeBillingPageUrl(url))) return true;
     if (
@@ -481,7 +482,17 @@ async function setPaused(paused) {
   return paused;
 }
 
+let cursorRefreshInFlight = null;
+
 async function openOrFocusCollectorTab(url) {
+  if (!isCursorUsageCollectorUrl(url)) return openOrFocusCollectorTabImpl(url);
+  if (!cursorRefreshInFlight) {
+    cursorRefreshInFlight = openOrFocusCollectorTabImpl(url).finally(() => { cursorRefreshInFlight = null; });
+  }
+  return cursorRefreshInFlight;
+}
+
+async function openOrFocusCollectorTabImpl(url) {
   const baseNoHash = url.split("#")[0];
   let matching;
 
@@ -505,8 +516,10 @@ async function openOrFocusCollectorTab(url) {
       }
     }
   } else if (isCursorUsageCollectorUrl(baseNoHash)) {
-    const cursorTabs = await chrome.tabs.query({ url: "https://cursor.com/*" });
-    matching = cursorTabs.find((tab) => isCursorSpendingPageUrl(tab.url));
+    const cursorTabs = await chrome.tabs.query({});
+    matching = cursorTabs.find((tab) => isCursorSpendingPageUrl(tab.pendingUrl)) ??
+      cursorTabs.find((tab) => isCursorSpendingPageUrl(tab.url));
+    if (matching?.pendingUrl && isCursorSpendingPageUrl(matching.pendingUrl)) return;
   } else if (url.includes("claude.ai")) {
     await openOrFocusClaudeCollectorTab(url);
     return;
@@ -544,7 +557,7 @@ async function openOrFocusCollectorTab(url) {
 /** pathname が .../dashboard/spending（任意のロケールセグメント付き可） */
 function isCursorSpendingPathname(pathname) {
   const p = (pathname || "").replace(/\/+$/, "") || "";
-  return /^(\/[a-z]{2}(?:-[A-Z]{2})?)?\/dashboard\/spending$/i.test(p);
+  return /^(?:(\/[a-z]{2}(?:-[A-Z]{2})?)?\/dashboard\/spending|\/v2\/billing)$/i.test(p);
 }
 
 /** manifest の Cursor 収集 URL と一致するか */
