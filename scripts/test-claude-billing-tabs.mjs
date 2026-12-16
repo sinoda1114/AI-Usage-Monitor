@@ -157,3 +157,39 @@ test("認証エラーでは使用量タブを開かず既存の取得値を保�
   assert.equal(stored.aiUsageStore.providers.claude.metrics[0].usedPercentage, 43);
   assert.equal(stored.aiUsageStore.providers.claude.limitsError, true);
 });
+
+test("従来形式のAPIから週間とFableを取得する", async () => {
+  const responses = [[{ uuid: "test-org", capabilities: ["chat"] }], {
+    seven_day: { utilization: 11, resets_at: "2099-02-14T16:59:59Z" },
+    seven_day_fable: { utilization: 2, resets_at: "2099-02-14T16:59:59Z" },
+  }];
+  const stored = {};
+  const { sandbox } = backgroundWithTabs([], stored, async () => ({ ok: true, json: async () => responses.shift() }));
+  await sandbox.refreshClaudeLimits();
+  const metrics = stored.aiUsageStore.providers.claude.metrics;
+  assert.equal(metrics.find((m) => m.id === "claude-weekly")?.usedPercentage, 11);
+  assert.equal(metrics.find((m) => m.id === "claude-fable")?.usedPercentage, 2);
+});
+
+test("Fableが不正でも正常な週間使用率を更新する", async () => {
+  const responses = [[{ uuid: "test-org", capabilities: ["chat"] }], { limits: [
+    { kind: "weekly_all", percent: 35 },
+    { kind: "weekly_scoped", percent: null, scope: { model: { display_name: "Fable 5" } } },
+  ] }];
+  const stored = {};
+  const { sandbox } = backgroundWithTabs([], stored, async () => ({ ok: true, json: async () => responses.shift() }));
+  await sandbox.refreshClaudeLimits();
+  assert.equal(stored.aiUsageStore.providers.claude.metrics[0].usedPercentage, 35);
+  assert.equal(stored.aiUsageStore.providers.claude.metrics.length, 1);
+});
+
+test("バージョン付きのFableも取得する", async () => {
+  const responses = [[{ uuid: "test-org", capabilities: ["chat"] }], { limits: [
+    { kind: "weekly_all", percent: 35 },
+    { kind: "weekly_scoped", percent: 18, scope: { model: { display_name: "Fable 5" } } },
+  ] }];
+  const stored = {};
+  const { sandbox } = backgroundWithTabs([], stored, async () => ({ ok: true, json: async () => responses.shift() }));
+  await sandbox.refreshClaudeLimits();
+  assert.equal(stored.aiUsageStore.providers.claude.metrics.find(m => m.id === "claude-fable").usedPercentage, 18);
+});

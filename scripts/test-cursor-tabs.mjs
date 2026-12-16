@@ -44,6 +44,17 @@ test("Cursor の移転先 v2/billing を既存タブとして再利用する", a
   assert.equal(sandbox.isCursorSpendingPageUrl("https://cursor.com.evil.example/v2/billing"), false);
 });
 
+test("現在の billing ページを再利用し、収集スクリプトの対象にする", async () => {
+  const billing = "https://cursor.com/dashboard/billing?from=v2";
+  const { sandbox, calls } = setup([{ id: 23, url: billing }]);
+  await sandbox.openOrFocusCollectorTab(url);
+  assert.equal(calls.create.length, 0);
+  assert.deepEqual(calls.reload, [23]);
+  assert.equal(sandbox.isCollectorTabUrl(billing), true);
+  assert.equal(vm.runInContext('COLLECTOR_MATCHES.includes("https://cursor.com/dashboard/billing*")', sandbox), true);
+  assert.equal(sandbox.isCursorSpendingPageUrl("https://cursor.com.evil.example/dashboard/billing"), false);
+});
+
 test("同時更新でも Cursor タブは1枚だけ作る", async () => {
   const { sandbox, calls } = setup([]);
   await Promise.all([sandbox.openOrFocusCollectorTab(url), sandbox.openOrFocusCollectorTab(url)]);

@@ -133,6 +133,7 @@ const LEGACY_COLLECTOR_SCRIPT_IDS = [COLLECTOR_SCRIPT_ID, "ai-usage-collector-le
 const COLLECTOR_MATCHES = [
   "https://cursor.com/*/dashboard/spending*",
   "https://cursor.com/dashboard/spending*",
+  "https://cursor.com/dashboard/billing*",
   "https://cursor.com/v2/billing*",
   "https://chatgpt.com/codex/cloud/settings/analytics*",
   "https://chatgpt.com/settings/usage*",
@@ -364,13 +365,14 @@ async function persistLocalSnapshot(snapshot) {
   if (snapshot.provider === "claude" && hasMetrics) {
     const isBillingMetric = (metric) => metric.id === "claude-monthly-api-credits";
     const isLimitMetric = (metric) => metric.id === "claude-weekly" || metric.id === "claude-fable";
+    const retainedBillingIds = new Set(["claude-included-credits", "claude-usage-credits", "claude-monthly-spending", "claude-monthly-api-credits"]);
     const previousMetrics = Array.isArray(currentProvider?.metrics) ? currentProvider.metrics : [];
     if (snapshot.scope === "limits") {
       providerSnapshot = {
         ...currentProvider,
         ...snapshot,
         scope: "usage",
-        metrics: [...snapshot.metrics, ...previousMetrics.filter((metric) => !isLimitMetric(metric))],
+        metrics: [...snapshot.metrics, ...previousMetrics.filter((metric) => retainedBillingIds.has(metric.id))],
         billingCollectedAt: currentProvider?.billingCollectedAt,
         limitsCollectedAt: snapshot.collectedAt,
         limitsError: false,
@@ -425,9 +427,10 @@ async function refreshClaudeLimits() {
   const org = organizations.find((item) => item?.uuid && item.capabilities?.includes("chat"));
   if (!org) throw new Error("Claude chat organization not found");
   const usage = await getJson(`https://claude.ai/api/organizations/${encodeURIComponent(org.uuid)}/usage`);
-  if (!Array.isArray(usage?.limits)) throw new Error("Claude usage limits are unavailable");
-  const weekly = usage.limits.find((limit) => limit.kind === "weekly_all");
-  const fable = usage.limits.find((limit) => limit.kind === "weekly_scoped" && /^fable$/i.test(limit.scope?.model?.display_name || ""));
+  const limits = Array.isArray(usage?.limits) ? usage.limits : [];
+  const legacyLimit = (item) => item && { percent: item.utilization, resets_at: item.resets_at };
+  const weekly = limits.find((limit) => limit.kind === "weekly_all") ?? legacyLimit(usage?.seven_day);
+  const fable = limits.find((limit) => limit.kind === "weekly_scoped" && /^fable(?:\s+\d+(?:\.\d+)?)?$/i.test(limit.scope?.model?.display_name || "")) ?? legacyLimit(usage?.seven_day_fable ?? usage?.seven_day_omelette);
   function metric(limit, id, label) {
     if (!limit || typeof limit.percent !== "number" || !Number.isFinite(limit.percent) || limit.percent < 0 || limit.percent > 100) return null;
     return { id, label, usedPercentage: limit.percent, resetAt: limit.resets_at || null };
@@ -437,8 +440,7 @@ async function refreshClaudeLimits() {
   const metrics = [weeklyMetric];
   if (fable) {
     const fableMetric = metric(fable, "claude-fable", "Fable");
-    if (!fableMetric) throw new Error("Claude Fable usage is invalid");
-    metrics.push(fableMetric);
+    if (fableMetric) metrics.push(fableMetric);
   }
   await saveLocalSnapshot({ provider: "claude", scope: "limits", name: "Claude", url: CLAUDE_USAGE_URL,
     title: "Claude", source: "claude-api", collectedAt: new Date().toISOString(), status: "ok", metrics });
@@ -554,10 +556,10 @@ async function openOrFocusCollectorTabImpl(url) {
   }
 }
 
-/** pathname が .../dashboard/spending（任意のロケールセグメント付き可） */
+/** Cursor の使用量・請求ページの pathname */
 function isCursorSpendingPathname(pathname) {
   const p = (pathname || "").replace(/\/+$/, "") || "";
-  return /^(?:(\/[a-z]{2}(?:-[A-Z]{2})?)?\/dashboard\/spending|\/v2\/billing)$/i.test(p);
+  return /^(?:(\/[a-z]{2}(?:-[A-Z]{2})?)?\/dashboard\/spending|\/dashboard\/billing|\/v2\/billing)$/i.test(p);
 }
 
 /** manifest の Cursor 収集 URL と一致するか */

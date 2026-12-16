@@ -15,6 +15,16 @@ const billing = (amount = "$200") => ({
   metrics: [{ id: "claude-monthly-api-credits", usedPercentage: null, detail: amount, nextGrantAt: "2026-11-08" }],
 });
 
+test("API更新では古いセッション指標を消し請求クレジットは残す", async () => {
+  const { save, current } = background({ providers: { claude: { metrics: [
+    { id: "claude-current-session", usedPercentage: 92 },
+    { id: "claude-sonnet", usedPercentage: 70 },
+    { id: "claude-monthly-api-credits", detail: "$200" },
+  ] } } });
+  await save({ ...usage(11), scope: "limits", source: "claude-api" });
+  assert.deepEqual(current().providers.claude.metrics.map((m) => m.id), ["claude-weekly", "claude-monthly-api-credits"]);
+});
+
 function background(initialStore = { providers: {} }) {
   let store = structuredClone(initialStore);
   let failNext = false;
