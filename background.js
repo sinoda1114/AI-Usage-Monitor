@@ -364,7 +364,7 @@ async function persistLocalSnapshot(snapshot) {
   let providerSnapshot = snapshot;
   if (snapshot.provider === "claude" && hasMetrics) {
     const isBillingMetric = (metric) => metric.id === "claude-monthly-api-credits";
-    const isLimitMetric = (metric) => metric.id === "claude-weekly" || metric.id === "claude-fable";
+    const isLimitMetric = (metric) => ["claude-weekly", "claude-fable", "claude-current-session", "claude-sonnet", "claude-opus", "claude-cowork", "claude-oauth-apps"].includes(metric.id);
     const retainedBillingIds = new Set(["claude-included-credits", "claude-usage-credits", "claude-monthly-spending", "claude-monthly-api-credits"]);
     const previousMetrics = Array.isArray(currentProvider?.metrics) ? currentProvider.metrics : [];
     if (snapshot.scope === "limits") {
@@ -375,6 +375,7 @@ async function persistLocalSnapshot(snapshot) {
         metrics: [...snapshot.metrics, ...previousMetrics.filter((metric) => retainedBillingIds.has(metric.id))],
         billingCollectedAt: currentProvider?.billingCollectedAt,
         limitsCollectedAt: snapshot.collectedAt,
+        apiMetricIds: snapshot.metrics.filter(isLimitMetric).map((metric) => metric.id),
         limitsError: false,
       };
     } else if (snapshot.scope === "billing") {
@@ -386,16 +387,20 @@ async function persistLocalSnapshot(snapshot) {
         limitsError: currentProvider?.limitsError,
       };
     } else {
+      const keepApiLimits = Boolean(currentProvider?.limitsCollectedAt && !currentProvider?.limitsError);
+      const apiIds = new Set(currentProvider?.apiMetricIds ?? previousMetrics.filter((metric) => metric.id === "claude-weekly" || metric.id === "claude-fable").map((metric) => metric.id));
+      const pageIds = new Set(snapshot.metrics.map((metric) => metric.id));
       providerSnapshot = {
         ...snapshot,
         metrics: [
-          ...snapshot.metrics.filter((metric) => !isBillingMetric(metric) && !(currentProvider?.limitsCollectedAt && isLimitMetric(metric))),
-          ...previousMetrics.filter((metric) => isBillingMetric(metric) || (currentProvider?.limitsCollectedAt && isLimitMetric(metric))),
+          ...snapshot.metrics.filter((metric) => !isBillingMetric(metric) && !(keepApiLimits && apiIds.has(metric.id))),
+          ...previousMetrics.filter((metric) => isBillingMetric(metric) || (apiIds.has(metric.id) && (keepApiLimits || (currentProvider?.limitsError && currentProvider?.limitsCollectedAt && !pageIds.has(metric.id))))),
         ],
         billingCollectedAt: currentProvider?.billingCollectedAt,
         limitsCollectedAt: currentProvider?.limitsCollectedAt,
+        apiMetricIds: currentProvider?.apiMetricIds,
         limitsError: currentProvider?.limitsError,
-        collectedAt: currentProvider?.limitsCollectedAt || snapshot.collectedAt,
+        collectedAt: keepApiLimits ? currentProvider.limitsCollectedAt : snapshot.collectedAt,
       };
     }
   }
@@ -416,6 +421,42 @@ async function persistLocalSnapshot(snapshot) {
   return next;
 }
 
+function claudeMetricsFromLimits(limits) {
+  const weekly = limits.find((limit) => limit.kind === "weekly_all");
+  const fable = limits.find((limit) => limit.kind === "weekly_scoped" && /^fable(?:\s+\d+(?:\.\d+)?)?$/i.test(limit.scope?.model?.display_name || ""));
+  function metric(limit, id, label) {
+    if (!limit || typeof limit.percent !== "number" || !Number.isFinite(limit.percent) || limit.percent < 0 || limit.percent > 100) return null;
+    return { id, label, usedPercentage: limit.percent, resetAt: limit.resets_at || null };
+  }
+  return [metric(weekly, "claude-weekly", "週間制限"), metric(fable, "claude-fable", "Fable")].filter(Boolean);
+}
+
+const CLAUDE_LEGACY_WINDOWS = [
+  ["claude-current-session", "現在のセッション", ["five_hour"]],
+  ["claude-weekly", "週間制限", ["seven_day"]],
+  ["claude-sonnet", "Sonnetのみ", ["seven_day_sonnet"]],
+  ["claude-opus", "Opus", ["seven_day_opus"]],
+  ["claude-fable", "Fable", ["seven_day_fable", "seven_day_omelette"]],
+  ["claude-cowork", "Cowork", ["seven_day_cowork"]],
+  ["claude-oauth-apps", "OAuth apps", ["seven_day_oauth_apps"]],
+];
+
+function normalizeClaudeUtilization(value) {
+  if (value == null || value === "") return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  if (n > 0 && n < 1) return Math.round(n * 100);
+  return Math.min(100, Math.round(n));
+}
+
+function claudeMetricsFromLegacyUsage(usage) {
+  return CLAUDE_LEGACY_WINDOWS.flatMap(([id, label, keys]) => {
+    const window = keys.map((key) => usage?.[key]).find((value) => value && typeof value === "object");
+    const usedPercentage = normalizeClaudeUtilization(window?.utilization);
+    return usedPercentage == null ? [] : [{ id, label, usedPercentage, resetAt: window.resets_at || null }];
+  });
+}
+
 async function refreshClaudeLimits() {
   async function getJson(url) {
     const response = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
@@ -427,21 +468,9 @@ async function refreshClaudeLimits() {
   const org = organizations.find((item) => item?.uuid && item.capabilities?.includes("chat"));
   if (!org) throw new Error("Claude chat organization not found");
   const usage = await getJson(`https://claude.ai/api/organizations/${encodeURIComponent(org.uuid)}/usage`);
-  const limits = Array.isArray(usage?.limits) ? usage.limits : [];
-  const legacyLimit = (item) => item && { percent: item.utilization, resets_at: item.resets_at };
-  const weekly = limits.find((limit) => limit.kind === "weekly_all") ?? legacyLimit(usage?.seven_day);
-  const fable = limits.find((limit) => limit.kind === "weekly_scoped" && /^fable(?:\s+\d+(?:\.\d+)?)?$/i.test(limit.scope?.model?.display_name || "")) ?? legacyLimit(usage?.seven_day_fable ?? usage?.seven_day_omelette);
-  function metric(limit, id, label) {
-    if (!limit || typeof limit.percent !== "number" || !Number.isFinite(limit.percent) || limit.percent < 0 || limit.percent > 100) return null;
-    return { id, label, usedPercentage: limit.percent, resetAt: limit.resets_at || null };
-  }
-  const weeklyMetric = metric(weekly, "claude-weekly", "週間制限");
-  if (!weeklyMetric) throw new Error("Claude weekly usage is unavailable");
-  const metrics = [weeklyMetric];
-  if (fable) {
-    const fableMetric = metric(fable, "claude-fable", "Fable");
-    if (fableMetric) metrics.push(fableMetric);
-  }
+  const modern = claudeMetricsFromLimits(Array.isArray(usage?.limits) ? usage.limits : []);
+  const metrics = [...modern, ...claudeMetricsFromLegacyUsage(usage).filter((metric) => !modern.some((m) => m.id === metric.id))];
+  if (!metrics.some((metric) => metric.id === "claude-weekly")) throw new Error("Claude weekly usage is unavailable");
   await saveLocalSnapshot({ provider: "claude", scope: "limits", name: "Claude", url: CLAUDE_USAGE_URL,
     title: "Claude", source: "claude-api", collectedAt: new Date().toISOString(), status: "ok", metrics });
 }
@@ -500,23 +529,8 @@ async function openOrFocusCollectorTabImpl(url) {
 
   if (url === STATIC_USAGE_URL_BY_PROVIDER.codex) {
     const codexTabs = await chrome.tabs.query({ url: "https://chatgpt.com/*" });
-    matching = codexTabs.find((tab) => (tab.pendingUrl || tab.url)?.split("#")[0] === baseNoHash) ??
-      codexTabs.find((tab) => {
-        try {
-          const u = new URL(tab.pendingUrl || tab.url);
-          return u.hostname === "chatgpt.com" &&
-            /^\/(?:settings\/usage|codex\/cloud\/settings\/analytics)\/?$/.test(u.pathname);
-        } catch {
-          return false;
-        }
-      });
-    if (matching?.id) {
-      if (matching.pendingUrl?.split("#")[0] === baseNoHash) return;
-      if (matching.url?.split("#")[0] !== baseNoHash) {
-        await chrome.tabs.update(matching.id, { url, active: false });
-        return;
-      }
-    }
+    matching = codexTabs.find((tab) => isCodexUsageOverviewUrl(tab.pendingUrl || tab.url));
+    if (matching?.pendingUrl && isCodexUsageOverviewUrl(matching.pendingUrl)) return;
   } else if (isCursorUsageCollectorUrl(baseNoHash)) {
     const cursorTabs = await chrome.tabs.query({});
     matching = cursorTabs.find((tab) => isCursorSpendingPageUrl(tab.pendingUrl)) ??
@@ -553,6 +567,18 @@ async function openOrFocusCollectorTabImpl(url) {
     } else {
       tab = await chrome.tabs.create({ url, active: false, windowId: normalWindows[0].id });
     }
+  }
+}
+
+function isCodexUsageOverviewUrl(tabUrl) {
+  if (!tabUrl) return false;
+  try {
+    const u = new URL(tabUrl);
+    const tab = u.searchParams.get("tab");
+    return u.hostname === "chatgpt.com" && /^\/settings\/usage\/?$/.test(u.pathname) &&
+      (tab === null || tab === "overview");
+  } catch {
+    return false;
   }
 }
 

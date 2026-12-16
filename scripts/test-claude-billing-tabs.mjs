@@ -193,3 +193,81 @@ test("バージョン付きのFableも取得する", async () => {
   await sandbox.refreshClaudeLimits();
   assert.equal(stored.aiUsageStore.providers.claude.metrics.find(m => m.id === "claude-fable").usedPercentage, 18);
 });
+
+test("API取得失敗中は使用量ページの新しい週間とFableを採用する", async () => {
+  const responses = [[{ uuid: "test-org", capabilities: ["chat"] }], { limits: [
+    { kind: "weekly_all", percent: 30 },
+    { kind: "weekly_scoped", percent: 10, scope: { model: { display_name: "Fable" } } },
+  ] }];
+  const stored = {};
+  let fail = false;
+  const { sandbox } = backgroundWithTabs([], stored, async () => fail
+    ? { ok: false, status: 401 }
+    : { ok: true, json: async () => responses.shift() });
+  await sandbox.refreshClaudeLimits();
+  fail = true;
+  await sandbox.refreshAllUsagePages();
+  assert.equal(stored.aiUsageStore.providers.claude.limitsError, true);
+  const collectedAt = "2099-01-01T00:00:00.000Z";
+  await sandbox.saveLocalSnapshot({ provider: "claude", scope: "usage", name: "Claude", collectedAt, metrics: [
+    { id: "claude-weekly", usedPercentage: 55 },
+    { id: "claude-fable", usedPercentage: 25 },
+  ] });
+  const claude = stored.aiUsageStore.providers.claude;
+  assert.equal(claude.metrics.find((m) => m.id === "claude-weekly")?.usedPercentage, 55);
+  assert.equal(claude.metrics.find((m) => m.id === "claude-fable")?.usedPercentage, 25);
+  assert.equal(claude.collectedAt, collectedAt);
+});
+
+test("API取得が正常なら使用量ページの週間とFableでAPI値を上書きしない", async () => {
+  const responses = [[{ uuid: "test-org", capabilities: ["chat"] }], { limits: [{ kind: "weekly_all", percent: 30 }] }];
+  const stored = {};
+  const { sandbox } = backgroundWithTabs([], stored, async () => ({ ok: true, json: async () => responses.shift() }));
+  await sandbox.refreshClaudeLimits();
+  await sandbox.saveLocalSnapshot({ provider: "claude", scope: "usage", name: "Claude", collectedAt: "2000-01-01T00:00:00.000Z",
+    metrics: [{ id: "claude-weekly", usedPercentage: 99 }] });
+  assert.equal(stored.aiUsageStore.providers.claude.metrics.find((m) => m.id === "claude-weekly")?.usedPercentage, 30);
+});
+
+test("従来形式のAPIが返すセッションやモデル別の値を新しい値として保持する", async () => {
+  const reset = "2099-02-14T16:59:59Z";
+  const responses = [[{ uuid: "test-org", capabilities: ["chat"] }], {
+    five_hour: { utilization: 17, resets_at: reset },
+    seven_day: { utilization: 0.4, resets_at: reset },
+    seven_day_sonnet: { utilization: 5, resets_at: reset },
+    seven_day_opus: { utilization: 6, resets_at: reset },
+    seven_day_omelette: { utilization: 2, resets_at: reset },
+    seven_day_cowork: { utilization: 3, resets_at: reset },
+    seven_day_oauth_apps: { utilization: 4, resets_at: reset },
+  }];
+  const stored = { aiUsageStore: { providers: { claude: { metrics: [
+    { id: "claude-current-session", usedPercentage: 90 },
+    { id: "claude-sonnet", usedPercentage: 90 },
+  ] } } } };
+  const { sandbox } = backgroundWithTabs([], stored, async () => ({ ok: true, json: async () => responses.shift() }));
+  await sandbox.refreshClaudeLimits();
+  const byId = Object.fromEntries(stored.aiUsageStore.providers.claude.metrics.map((m) => [m.id, m]));
+  assert.equal(byId["claude-current-session"]?.usedPercentage, 17);
+  assert.equal(byId["claude-current-session"]?.resetAt, reset);
+  assert.equal(byId["claude-weekly"]?.usedPercentage, 40);
+  assert.equal(byId["claude-sonnet"]?.usedPercentage, 5);
+  assert.equal(byId["claude-opus"]?.usedPercentage, 6);
+  assert.equal(byId["claude-fable"]?.usedPercentage, 2);
+  assert.equal(byId["claude-cowork"]?.usedPercentage, 3);
+  assert.equal(byId["claude-oauth-apps"]?.usedPercentage, 4);
+  assert.equal(stored.aiUsageStore.providers.claude.metrics.length, 7);
+});
+
+test("新形式と従来形式が混在する応答では新形式の週間を優先し従来形式で補う", async () => {
+  const responses = [[{ uuid: "test-org", capabilities: ["chat"] }], {
+    limits: [{ kind: "weekly_all", percent: 30 }],
+    five_hour: { utilization: 17 },
+    seven_day: { utilization: 99 },
+  }];
+  const stored = {};
+  const { sandbox } = backgroundWithTabs([], stored, async () => ({ ok: true, json: async () => responses.shift() }));
+  await sandbox.refreshClaudeLimits();
+  const byId = Object.fromEntries(stored.aiUsageStore.providers.claude.metrics.map((m) => [m.id, m]));
+  assert.equal(byId["claude-weekly"]?.usedPercentage, 30);
+  assert.equal(byId["claude-current-session"]?.usedPercentage, 17);
+});

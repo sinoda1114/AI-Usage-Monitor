@@ -144,3 +144,33 @@ test("使用量画面の後続更新がAPIの週間とFableを消さない", asy
   assert.equal(claude.metrics.find((m) => m.id === "claude-usage-credits").detail, "$5");
   assert.equal(claude.collectedAt, "2026-11-03T10:00:00Z");
 });
+
+test("API失敗中の部分取得では取得した週間値を使い欠けたFableは保持する", async () => {
+  const { save, current } = background();
+  await save({ ...usage(), scope: "limits", metrics: [
+    { id: "claude-weekly", usedPercentage: 43 }, { id: "claude-fable", usedPercentage: 63 },
+  ] });
+  await save({ provider: "claude", scope: "limits-error", metrics: [] });
+  await save({ ...usage(42), collectedAt: "2026-11-03T12:00:00Z" });
+  const claude = current().providers.claude;
+  assert.equal(claude.metrics.find((m) => m.id === "claude-weekly").usedPercentage, 42);
+  assert.equal(claude.metrics.find((m) => m.id === "claude-fable").usedPercentage, 63);
+  assert.equal(claude.limitsError, true);
+});
+
+test("API正常時は取得済みのセッション枠をページの古い値で上書きしない", async () => {
+  const { save, current } = background();
+  await save({ ...usage(), scope: "limits", metrics: [
+    { id: "claude-weekly", usedPercentage: 43 }, { id: "claude-current-session", usedPercentage: 30 },
+  ] });
+  await save({ ...usage(), metrics: [{ id: "claude-current-session", usedPercentage: 90 }] });
+  assert.equal(current().providers.claude.metrics.find((m) => m.id === "claude-current-session").usedPercentage, 30);
+});
+
+test("APIが返さない指標はページの後続更新で新しい値を使う", async () => {
+  const { save, current } = background();
+  await save({ ...usage(43), scope: "limits" });
+  await save({ ...usage(), metrics: [{ id: "claude-sonnet", usedPercentage: 20 }] });
+  await save({ ...usage(), metrics: [{ id: "claude-sonnet", usedPercentage: 30 }] });
+  assert.equal(current().providers.claude.metrics.find((m) => m.id === "claude-sonnet").usedPercentage, 30);
+});

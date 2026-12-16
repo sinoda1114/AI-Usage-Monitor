@@ -1,5 +1,5 @@
 /** Collects usage metrics only; no on-page UI (does not load i18n.js). */
-const CONTENT_BUILD = "0.5.23";
+const CONTENT_BUILD = "0.5.24";
 
 let collectorAlive = true;
 let observer = null;

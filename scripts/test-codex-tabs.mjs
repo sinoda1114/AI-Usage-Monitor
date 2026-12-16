@@ -66,15 +66,22 @@ test("既存の概要タブを再読み込みする", async () => {
   assert.deepEqual(calls, { create: [], update: [], reload: [10] });
 });
 
-for (const url of [analyticsUrl, legacyUrl, "https://chatgpt.com/settings/usage"]) {
-  test(`既存の使用状況タブを概要へ移動する: ${url}`, async () => {
-    const { collect, calls } = backgroundWithTabs([{ id: 20, url }]);
+for (const url of [analyticsUrl, legacyUrl]) {
+  test(`分析タブは変更せず概要タブを別に作成する: ${url}`, async () => {
+    const { collect, calls, tabs } = backgroundWithTabs([{ id: 20, url }]);
     await collect();
-    assert.equal(calls.create.length, 0);
-    assert.deepEqual(calls.update, [{ id: 20, url: overviewUrl, active: false }]);
+    assert.deepEqual(calls.update, []);
     assert.deepEqual(calls.reload, []);
+    assert.deepEqual(calls.create, [{ url: overviewUrl, active: false }]);
+    assert.equal(tabs.find((tab) => tab.id === 20).url, url);
   });
 }
+
+test("タブ指定なしの使用状況タブは概要として再読み込みする", async () => {
+  const { collect, calls } = backgroundWithTabs([{ id: 21, url: "https://chatgpt.com/settings/usage" }]);
+  await collect();
+  assert.deepEqual(calls, { create: [], update: [], reload: [21] });
+});
 
 test("使用状況タブがなければ非アクティブで概要タブを作成する", async () => {
   const { collect, calls } = backgroundWithTabs([{ id: 30, url: "https://chatgpt.com/c/chat" }]);
@@ -84,13 +91,14 @@ test("使用状況タブがなければ非アクティブで概要タブを作�
   assert.deepEqual(calls.reload, []);
 });
 
-test("定期取得を繰り返してもタブを増やさない", async () => {
+test("分析タブがあっても定期取得で概要タブを1枚だけ作り再利用する", async () => {
   const { collect, tabs, calls } = backgroundWithTabs([{ id: 40, url: analyticsUrl }]);
   for (let i = 0; i < 5; i++) await collect();
-  assert.equal(tabs.length, 1);
-  assert.equal(calls.create.length, 0);
-  assert.equal(calls.update.length, 1);
-  assert.deepEqual(calls.reload, [40, 40, 40, 40]);
+  assert.equal(tabs.length, 2);
+  assert.equal(calls.create.length, 1);
+  assert.deepEqual(calls.update, []);
+  assert.deepEqual(calls.reload, [41, 41, 41, 41]);
+  assert.equal(tabs.find((tab) => tab.id === 40).url, analyticsUrl);
 });
 
 test("作成後の定期取得でも概要タブを再利用する", async () => {
@@ -120,6 +128,14 @@ test("候補の中に概要タブがあれば分析タブより優先する", as
   ]);
   await collect();
   assert.deepEqual(calls, { create: [], update: [], reload: [62] });
+});
+
+test("分析へ移動中のタブは概要として扱わない", async () => {
+  const { collect, calls } = backgroundWithTabs([{ id: 70, url: overviewUrl, pendingUrl: analyticsUrl }]);
+  await collect();
+  assert.deepEqual(calls.update, []);
+  assert.deepEqual(calls.reload, []);
+  assert.deepEqual(calls.create, [{ url: overviewUrl, active: false }]);
 });
 
 test("収集対象URLとスクリプト登録が新しい設定画面を含む", async () => {
