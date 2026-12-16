@@ -23,3 +23,14 @@ Claude Code / Codex / Cursor 共通の入口です。運用ルールの詳細は
 | 技術スタック | |
 | デプロイ先 / 本番 URL | |
 | タスク管理（Project 板） | |
+
+# Chrome Web Store の運用
+
+- このプロジェクトのストア更新では、既存の「AI Usage Monitor」を使用する。
+- 正式な編集URLは https://chrome.google.com/webstore/devconsole/9bd5043d-f83c-4fe7-8ddf-80dda05ab1fe/ifioneilgbldbkbdhagahemiehhdfoin/edit 。ユーザーに管理画面を表示・案内するときは、このURLを使う。
+- 正式な商品IDは `ifioneilgbldbkbdhagahemiehhdfoin` 。商品名だけで判断せず、商品IDを確認する。
+- 更新は既存商品の「パッケージ」から「新しいパッケージをアップロード」でZIPを差し替え、審査へ送信する。
+- ユーザーが別商品としての新規登録を明示しない限り、「New item／新しいアイテム」は使用しない。
+- `omiljnmibhbfpmnijagaoffgbbhkaaac` は、このプロジェクトの更新先として使用しない。
+- 掲載情報が空欄の場合は、入力を案内する前に正式な商品IDと一致しているか確認する。
+- 詳細な申請メモは `STORE_LISTING.md` を参照する。

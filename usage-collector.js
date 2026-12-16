@@ -1,5 +1,5 @@
 /** Collects usage metrics only; no on-page UI (does not load i18n.js). */
-const CONTENT_BUILD = "0.5.15";
+const CONTENT_BUILD = "0.5.24";
 
 let collectorAlive = true;
 let observer = null;
@@ -61,15 +61,14 @@ function isDevinHost(hostname) {
   return hostname === "app.devin.ai" || hostname.endsWith(".devin.ai");
 }
 
-function isClaudeUsagePage(href) {
+function claudeSettingsPageKind(href) {
   try {
     const u = new URL(href);
-    if (u.hostname !== "claude.ai") return false;
-    if (/\/settings\/usage/i.test(u.pathname)) return true;
-    if (/settings\/usage/i.test(u.hash || "")) return true;
-    return false;
+    if (u.hostname !== "claude.ai") return null;
+    return u.pathname.match(/\/settings\/(usage|billing)\/?$/i)?.[1]?.toLowerCase() ??
+      u.hash.match(/^#settings\/(usage|billing)(?:[?&]|$)/i)?.[1]?.toLowerCase() ?? null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -79,8 +78,13 @@ async function resolveProvider() {
     const u = new URL(href);
 
     if (u.hostname === "cursor.com" || u.hostname.endsWith(".cursor.com")) return "cursor";
-    if ((u.hostname === "chatgpt.com" || u.hostname.endsWith(".chatgpt.com")) && u.pathname.startsWith("/codex")) return "codex";
-    if (isClaudeUsagePage(href)) return "claude";
+    if (u.hostname === "chatgpt.com") {
+      if (/^\/settings\/usage\/?$/.test(u.pathname)) {
+        return u.searchParams.get("tab") === "analytics" ? null : "codex";
+      }
+      if (u.pathname.startsWith("/codex/")) return "codex";
+    }
+    if (claudeSettingsPageKind(href)) return "claude";
 
     if (!isDevinHost(u.hostname)) return null;
 
@@ -169,9 +173,9 @@ function findReset(text) {
 /** Cursor spending: avoid matching "14 日間の無料トライアル" as reset. */
 function findCursorReset(text) {
   return (
-    text.match(/Resets\s+on\s+(\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*\([^)]*\))?)/i)?.[1]?.trim() ??
-    text.match(/Resets\s+on\s+([A-Za-z]{3,9}\s+\d{1,2}(?:\s*\([^)]*\))?)/i)?.[1]?.trim() ??
-    text.match(/Resets\s+on\s+(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?(?:\s*\([^)]*\))?)/i)?.[1]?.trim() ??
+    text.match(/\bResets?\s+(?:on\s+)?(\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*\([^)]*\))?)/i)?.[1]?.trim() ??
+    text.match(/\bResets?\s+(?:on\s+)?([A-Za-z]{3,9}\s+\d{1,2}(?:\s*\([^)]*\))?)/i)?.[1]?.trim() ??
+    text.match(/\bResets?\s+(?:on\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?(?:\s*\([^)]*\))?)/i)?.[1]?.trim() ??
     text.match(/Resets\s+in\s+([^\n.,;|]{2,36})/i)?.[1]?.trim()
   );
 }
@@ -220,7 +224,67 @@ function metricsFromBars(provider) {
   const resetAt = findReset(text);
 
   if (provider === "cursor") {
-    const cursorReset = findCursorReset(text);
+    if (/\bof\s+Grok\s+Models\b/i.test(text) && /\bMonthly\s+included\s+usage\b/i.test(text)) {
+      const reset = text.match(/\bResets\s+([A-Za-z]+\s+\d{1,2},?\s+\d{4})\s*\(UTC\)/i);
+      const resetMs = reset ? Date.parse(`${reset[1]} 00:00:00 UTC`) : NaN;
+      const resetAt = Number.isFinite(resetMs) ? new Date(resetMs).toISOString() : undefined;
+      for (const [id, label, pattern] of [
+        ["cursor-grok-models", "Grok Models", /(\d{1,3})\s*%\s+of\s+Grok\s+Models\b/i],
+        ["cursor-other-models", "Other Models", /(\d{1,3})\s*%\s+of\s+Other\s+Models\b/i],
+      ]) {
+        const match = text.match(pattern);
+        if (match && Number(match[1]) <= 100) metrics.push({ id, label, usedPercentage: Number(match[1]), resetAt });
+      }
+      const onDemand = text.match(/\bOn-demand\s+usage\b[\s\S]*?\$([\d,]+(?:\.\d+)?)\s*\/\s*\$([\d,]+(?:\.\d+)?)/i);
+      if (onDemand) {
+        const used = Number(onDemand[1].replace(/,/g, ""));
+        const limit = Number(onDemand[2].replace(/,/g, ""));
+        metrics.push({ id: "cursor-on-demand", label: "On-Demand", usedPercentage: limit > 0 ? Math.min(100, Math.round(used / limit * 100)) : null,
+          resetAt, detail: `$${onDemand[1]} / $${onDemand[2]}` });
+      }
+      return metrics;
+    }
+    const planText = text.split(/\bGrok\s+Bot\b|\bOn-Demand\s+Usage\b/i)[0];
+    const cursorReset = findCursorReset(planText);
+    if (/\bCursor\s+Models\b|\bOther\s+Models\b|\bGrok\s+Bot\b/i.test(text)) {
+      const grokText = text.match(/\bGrok\s+Bot\b([\s\S]*?)(?=\bOn-Demand\s+Usage\b|$)/i)?.[1] ?? "";
+      const modelLimits = [
+        {
+          id: "cursor-models", label: "Cursor Models", resetAt: cursorReset,
+          match: text.match(/\bCursor\s+Models(?:\s*[·•]?\s*Includes\s+Cursor\s+Grok\s+and\s+Composer)?\s+(\d{1,3})\s*%\s*(?:used\b)?/i),
+        },
+        {
+          id: "cursor-other-models", label: "Other Models", resetAt: cursorReset,
+          match: text.match(/\bOther\s+Models\s+(\d{1,3})\s*%\s*(?:used\b)?/i),
+        },
+        {
+          id: "cursor-grok-bot", label: "Grok Bot", resetAt: findCursorReset(grokText),
+          match: grokText.match(/\bWeekly\s+usage\s+(\d{1,3})\s*%\s*(?:used\b)?/i),
+        },
+      ];
+      for (const limit of modelLimits) {
+        if (!limit.match) continue;
+        metrics.push({
+          id: limit.id,
+          label: limit.label,
+          usedPercentage: Math.max(0, Math.min(100, Number(limit.match[1]))),
+          resetAt: limit.resetAt,
+        });
+      }
+      const onDemand = text.match(/\bOn-Demand\s+\$(\d[\d,]*(?:\.\d+)?)\s*\/\s*\$?(\d[\d,]*(?:\.\d+)?)/i);
+      if (onDemand) {
+        const used = Number(onDemand[1].replace(/,/g, ""));
+        const limit = Number(onDemand[2].replace(/,/g, ""));
+        metrics.push({
+          id: "cursor-on-demand",
+          label: "On-Demand",
+          usedPercentage: limit > 0 ? Math.max(0, Math.min(100, Math.round(used / limit * 100))) : null,
+          resetAt: cursorReset,
+          detail: `$${onDemand[1]} / $${onDemand[2]}`,
+        });
+      }
+      return metrics;
+    }
     const total = text.match(/(?:Included in Pro\s+)?Total\s+(\d{1,3})\s*%/i);
     if (total) pushMetric(metrics, provider, "Total", Number(total[1]), cursorReset);
 
@@ -246,6 +310,22 @@ function metricsFromBars(provider) {
   }
 
   if (provider === "codex") {
+    const overviewLimits = [
+      { label: "5時間の使用制限", pattern: /5\s*時間(?:ごとの利用上限|の使用制限)\s+(?:(?:リセットまで\s*)?((?:\d+\s*(?:日|時間|分)\s*)+)(?:後にリセット)?\s*)?残り\s*(\d{1,3})\s*%/ },
+      { label: "週間利用上限", pattern: /週ごとの利用上限\s+(?:(?:リセットまで\s*)?((?:\d+\s*(?:日|時間|分)\s*)+)(?:後にリセット)?\s*)?残り\s*(\d{1,3})\s*%/ },
+    ];
+    for (const { label, pattern } of overviewLimits) {
+      const match = text.match(pattern);
+      if (!match) continue;
+      const duration = match[1];
+      const days = Number(duration?.match(/(\d+)\s*日/)?.[1] ?? 0);
+      const hours = days * 24 + Number(duration?.match(/(\d+)\s*時間/)?.[1] ?? 0);
+      const minutes = Number(duration?.match(/(\d+)\s*分/)?.[1] ?? 0);
+      const reset = duration
+        ? minutes ? `${hours} hours ${minutes} minutes later` : `${hours} hours later`
+        : undefined;
+      pushMetric(metrics, provider, label, 100 - Number(match[2]), reset);
+    }
     const fiveHour =
       text.match(
         /5\s*時間の使用制限\s+(\d{1,3})\s*%\s*(残り|使用済み)?[^リ]*(?:リセット[:：]\s*((?:\d{4}\/\d{2}\/\d{2}\s+)?\d{1,2}:\d{2}))?/i
@@ -289,6 +369,7 @@ function metricsFromBars(provider) {
     }
 
     const credits =
+      text.match(/残り\s*(\d+(?:\.\d+)?)\s*クレジット/) ??
       text.match(/残りのクレジット\s+(\d+(?:\.\d+)?)/) ??
       text.match(/(?:credits?\s+)?remaining[^0-9]{0,24}(\d+(?:\.\d+)?)/i);
     if (credits) {
@@ -305,6 +386,9 @@ function metricsFromBars(provider) {
   }
 
   if (provider === "claude") {
+    if (claudeSettingsPageKind(window.location.href) === "billing") return parseClaudeBillingMetrics(text);
+    const modern = parseClaudeModernUsage(text);
+    if (modern !== null) return modern;
     const current = parseClaudeSection(text, [/現在のセッション/, /current session/i]);
     if (current) pushMetric(metrics, provider, "現在のセッション", current.usedPercentage, current.resetAt ?? null);
 
@@ -427,6 +511,43 @@ function metricsFromBars(provider) {
  * next sibling section.
  */
 
+function parseClaudeModernUsage(text) {
+  const weeklySection = text.match(/(?:^|\s)(?:今週|This week)\s+([\s\S]*?)(?=上限のリセット|クラウドセッションクレジット|含まれるクレジット|使用クレジット|今週の製品別使用状況|Limit resets|Cloud session credits|Included credits|Usage credits|Usage by product|$)/i);
+  if (!weeklySection && !/クラウドセッションクレジット|今週の製品別使用状況|Cloud session credits|Usage by product/i.test(text)) return null;
+  const metrics = [];
+  const weekly = weeklySection && parseClaudeMetricSlice(weeklySection[1]);
+  if (weekly) pushMetric(metrics, "claude", "週間制限", weekly.usedPercentage, weekly.resetAt ?? null);
+
+  const included = text.match(/含まれるクレジット\s+(.{0,160}?)\$([\d,]+(?:\.\d+)?)\s*のうち残り\s*\$([\d,]+(?:\.\d+)?)/);
+  if (included) {
+    metrics.push({
+      id: "claude-included-credits", label: "Included session credits", usedPercentage: null,
+      detail: `$${included[3]} / $${included[2]}`,
+      expiresAt: included[1].match(/(.+?)\s*に期限切れ/)?.[1]?.trim(),
+    });
+  }
+  const balance = text.match(/(?:使用クレジット|Usage credits)\s+(\$[\d,]+(?:\.\d+)?)/i);
+  if (balance) metrics.push({ id: "claude-usage-credits", label: "Usage credit balance", usedPercentage: null, detail: balance[1] });
+
+  const spending = text.match(/月間支出上限\s+(?:管理\s+)?今月は\s*\$([\d,]+(?:\.\d+)?)\s*中\s*\$([\d,]+(?:\.\d+)?)\s*を使用/);
+  if (spending) {
+    const limit = Number(spending[1].replace(/,/g, ""));
+    const used = Number(spending[2].replace(/,/g, ""));
+    metrics.push({ id: "claude-monthly-spending", label: "Monthly spending", usedPercentage: limit > 0 ? Math.min(100, Math.round(used / limit * 100)) : null, detail: `$${spending[2]} / $${spending[1]}` });
+  }
+  return metrics;
+}
+
+function parseClaudeBillingMetrics(text) {
+  const start = text.search(/API\s*(?:クレジット|credits)/i);
+  if (start < 0) return [];
+  const section = text.slice(start).split(/お支払い|Payment|使用クレジット|Usage credits/i)[0];
+  const grant = section.match(/(?:月間クレジット|Monthly credits)\s+(\$[\d,]+(?:\.\d+)?)/i);
+  if (!grant) return [];
+  const next = section.match(/(?:次回のクレジット|Next credits?(?: on)?)\s*[:：]?\s*(\d{4}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})/i);
+  return [{ id: "claude-monthly-api-credits", label: "Monthly API credit grant", usedPercentage: null, detail: grant[1], nextGrantAt: next?.[1] }];
+}
+
 function parseClaudeMetricSlice(slice) {
   const pct = slice.match(/(\d{1,3})\s*%\s*(?:使用済み|used|使用)/i);
   if (!pct) return null;
@@ -457,19 +578,47 @@ function parseClaudeElementSection(patterns) {
 }
 
 const CLAUDE_MODEL_PATTERNS = [
-  { name: "Fable", pattern: /\bFable\b/i },
+  { name: "Fable", pattern: /\bFable(?:\s+\d+(?:\.\d+)?)?\b/i },
   { name: "Sonnet", pattern: /(?:Claude\s*)?Sonnet(?:\s+\d+(?:\.\d+)?)?/i },
   { name: "Opus", pattern: /(?:Claude\s*)?Opus(?:\s+\d+(?:\.\d+)?)?/i },
   { name: "Haiku", pattern: /(?:Claude\s*)?Haiku(?:\s+\d+(?:\.\d+)?)?/i },
   { name: "ソネット", pattern: /ソネット/i },
 ];
 
+/**
+ * Find a named-model meter. Claude inserts promo copy like
+ * "Fable 5は引き続きMaxプランに含まれます" before the real Fable bar;
+ * skip those and only accept a label that owns its own nearby %.
+ */
 function parseClaudeNamedModelSlice(value, model, startAt = 0) {
-  const idx = value.search(model.pattern);
-  if (idx < startAt) return null;
-  const parsed = parseClaudeMetricSlice(value.slice(idx, idx + 500));
-  if (!parsed) return null;
-  return { name: model.name === "ソネット" ? "Sonnet" : model.name, ...parsed };
+  const flags = model.pattern.flags.includes("g") ? model.pattern.flags : `${model.pattern.flags}g`;
+  const re = new RegExp(model.pattern.source, flags);
+  re.lastIndex = Math.max(0, startAt);
+  let best = null;
+  let match;
+  while ((match = re.exec(value)) !== null) {
+    const idx = match.index;
+    if (idx < startAt) continue;
+    const slice = value.slice(idx, idx + 220);
+    const pct = slice.match(/(\d{1,3})\s*%\s*(?:使用済み|used|使用)/i);
+    if (!pct || pct.index > 160) continue;
+    const between = slice.slice(match[0].length, pct.index);
+    // Promo / wrong section: another weekly meter heading before this label's %.
+    if (/すべてのモデル|all models|週間制限|weekly limit/i.test(between)) continue;
+    // Promo sentences ("Fable 5は…含まれます") rarely have reset+percent right after.
+    if (/は引き続き|含まれ|included in|restart|再起動/i.test(between) && !/リセット|reset/i.test(between)) {
+      continue;
+    }
+    const parsed = parseClaudeMetricSlice(slice);
+    if (!parsed) continue;
+    // Prefer later matches (meter usually follows the notice).
+    best = {
+      name: model.name === "ソネット" ? "Sonnet" : model.name,
+      index: idx,
+      ...parsed,
+    };
+  }
+  return best;
 }
 
 function parseClaudeNamedModelSection(text) {
@@ -478,10 +627,13 @@ function parseClaudeNamedModelSection(text) {
   const candidates = [];
   for (const model of CLAUDE_MODEL_PATTERNS) {
     const parsed = parseClaudeNamedModelSlice(text, model, startAt);
-    if (parsed) candidates.push({ index: text.search(model.pattern), parsed });
+    if (parsed) candidates.push(parsed);
   }
   candidates.sort((a, b) => a.index - b.index);
-  return candidates[0]?.parsed ?? null;
+  const top = candidates[0];
+  if (!top) return null;
+  const { index: _index, ...metric } = top;
+  return metric;
 }
 
 function parseClaudeNamedModelElementSection() {
@@ -491,7 +643,10 @@ function parseClaudeNamedModelElementSection() {
   for (const value of candidates.sort((a, b) => a.length - b.length)) {
     for (const model of CLAUDE_MODEL_PATTERNS) {
       const parsed = parseClaudeNamedModelSlice(value, model);
-      if (parsed) return parsed;
+      if (parsed) {
+        const { index: _index, ...metric } = parsed;
+        return metric;
+      }
     }
   }
   return null;
@@ -676,9 +831,12 @@ function pickClaudeOrgId(payload) {
     }
     return null;
   }
-  const preferred =
-    list.find((org) => org?.uuid || org?.id || org?.organization_uuid) ?? list[0];
-  return preferred?.uuid ?? preferred?.id ?? preferred?.organization_uuid ?? null;
+  const orgId = (org) => org?.uuid ?? org?.id ?? org?.organization_uuid ?? null;
+  const candidates = list.filter((org) =>
+    orgId(org) && (!Array.isArray(org.capabilities) || org.capabilities.includes("chat"))
+  );
+  // With several candidates the active organization is unknown, so none is picked.
+  return candidates.length === 1 ? orgId(candidates[0]) : null;
 }
 
 async function fetchClaudeJson(url) {
@@ -691,24 +849,46 @@ async function fetchClaudeJson(url) {
     },
   });
   if (!response.ok) {
-    throw new Error(`Claude API ${response.status} for ${url}`);
+    throw new Error(`Claude API returned ${response.status}`);
   }
   return response.json();
 }
 
-async function fetchClaudeMetricsFromApi() {
-  const orgs = await fetchClaudeJson("https://claude.ai/api/organizations");
-  const orgId = pickClaudeOrgId(orgs);
-  if (!orgId) return [];
+async function fetchClaudeMetricsFromApi(orgId) {
   const usage = await fetchClaudeJson(
     `https://claude.ai/api/organizations/${encodeURIComponent(orgId)}/usage`
   );
   return mapClaudeUsageJson(usage);
 }
 
-async function collectClaudeMetrics() {
+async function findSingleClaudeOrgId() {
   try {
-    const apiMetrics = await fetchClaudeMetricsFromApi();
+    return pickClaudeOrgId(await fetchClaudeJson("https://claude.ai/api/organizations"));
+  } catch (error) {
+    console.warn("[AI Usage Monitor] Claude organization lookup failed", error);
+    return null;
+  }
+}
+
+async function collectClaudeMetrics() {
+  const text = compactText();
+  const isBilling = claudeSettingsPageKind(window.location.href) === "billing";
+  const modern = isBilling ? null : parseClaudeModernUsage(text);
+  const hasLegacyUsage = /現在のセッション|current session|週間制限|weekly limit|すべてのモデル|all models|追加使用量|extra usage/i.test(text);
+  if (!isBilling && modern === null && !hasLegacyUsage) return { metrics: [], source: "web-collector" };
+  // The page shows whichever organization the browser has active, which cannot be
+  // matched to the selected one when there are several, so its values are not attributable.
+  const orgId = await findSingleClaudeOrgId();
+  if (!orgId) return { metrics: [], source: "web-collector" };
+  const collected = await collectClaudeMetricsForOrg(orgId, text, isBilling, modern);
+  return { ...collected, orgId };
+}
+
+async function collectClaudeMetricsForOrg(orgId, text, isBilling, modern) {
+  if (isBilling) return { metrics: parseClaudeBillingMetrics(text), source: "web-collector" };
+  if (modern !== null) return { metrics: modern, source: "web-collector" };
+  try {
+    const apiMetrics = await fetchClaudeMetricsFromApi(orgId);
     if (apiMetrics.length > 0) {
       const domMetrics = metricsFromBars("claude");
       for (const metric of domMetrics) {
@@ -720,7 +900,9 @@ async function collectClaudeMetrics() {
       return { metrics: apiMetrics, source: "claude-api" };
     }
   } catch (error) {
-    console.warn("[AI Usage Monitor] Claude API collect failed; falling back to DOM", error);
+    const metrics = metricsFromBars("claude");
+    if (metrics.length === 0) console.warn("[AI Usage Monitor] Claude API and page collection failed", error);
+    return { metrics, source: "web-collector" };
   }
   return { metrics: metricsFromBars("claude"), source: "web-collector" };
 }
@@ -745,6 +927,7 @@ async function sendSnapshot() {
   const metrics = collected.metrics;
   const snapshot = {
     provider,
+    ...(provider === "claude" ? { scope: claudeSettingsPageKind(window.location.href), orgId: collected.orgId } : {}),
     name: providerName(provider),
     source: collected.source,
     url: window.location.href,

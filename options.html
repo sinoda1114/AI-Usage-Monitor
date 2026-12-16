@@ -230,6 +230,29 @@
         vertical-align: middle;
       }
 
+      button.secondary {
+        margin-top: 8px;
+        border: 1px solid #3c3c31;
+        background: #1b1c16;
+        color: #f3f0e8;
+        font-weight: 600;
+        padding: 11px 12px;
+      }
+
+      #claudeOrgId {
+        max-width: 420px;
+      }
+
+      .notice {
+        margin: 6px 0 0;
+        font-size: 13px;
+        color: #f0c674;
+      }
+
+      .notice:empty {
+        display: none;
+      }
+
       button:disabled {
         opacity: 0.45;
         cursor: not-allowed;
@@ -341,6 +364,14 @@
         aria-describedby="devinOrgHint"
       />
       <p id="devinOrgHint" class="hint" style="margin-top: 6px" data-i18n="options_devinOrgHint"></p>
+
+      <label for="claudeOrgId" data-i18n="options_claudeOrgLabel"></label>
+      <div class="interval-row">
+        <select id="claudeOrgId" aria-describedby="claudeOrgNotice claudeOrgHint"></select>
+        <button id="claudeOrgReload" type="button" class="secondary" data-i18n="options_claudeOrgReload"></button>
+      </div>
+      <p id="claudeOrgNotice" class="notice" role="status"></p>
+      <p id="claudeOrgHint" class="hint" style="margin-top: 6px" data-i18n="options_claudeOrgHint"></p>
 
       <button id="save" type="button" data-i18n="options_save"></button>
       <span id="status" role="status"></span>

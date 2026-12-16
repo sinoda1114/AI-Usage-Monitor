@@ -5,6 +5,10 @@ const autoRefreshInput = document.getElementById("autoRefreshMinutesInput");
 const autoRefreshPreset = document.getElementById("autoRefreshPreset");
 const uiLanguageSelect = document.getElementById("uiLanguage");
 const devinOrgSlugInput = document.getElementById("devinOrgSlug");
+const claudeOrgSelect = document.getElementById("claudeOrgId");
+const claudeOrgNotice = document.getElementById("claudeOrgNotice");
+const claudeOrgReloadButton = document.getElementById("claudeOrgReload");
+const CLAUDE_ORG_ID_KEY = "claudeOrgId";
 
 const PROVIDER_IDS = ["cursor", "codex", "claude", "devin"];
 
@@ -80,6 +84,72 @@ function sanitizeDevinOrgSlug(raw) {
   const s = String(raw ?? "").trim();
   if (!s) return "";
   return /^[a-zA-Z0-9_-]+$/.test(s) ? s : "";
+}
+
+function sanitizeClaudeOrgId(raw) {
+  const id = typeof raw === "string" ? raw.trim() : "";
+  return /^[A-Za-z0-9_-]{1,100}$/.test(id) ? id : "";
+}
+
+/**
+ * organizations is null when the list could not be loaded. selectedId is what the
+ * select shows and savedId what is stored; both stay choosable so neither is lost.
+ */
+function claudeOrgChoices(organizations, selectedId, savedId = selectedId) {
+  const options = [{ value: "", label: t("options_claudeOrgAuto") }];
+  const keptIds = [...new Set([savedId, selectedId])].filter(Boolean);
+  if (!Array.isArray(organizations)) {
+    for (const id of keptIds) options.push({ value: id, label: id });
+    return { options, value: selectedId, noticeKey: "options_claudeOrgLoadFailed" };
+  }
+  for (const org of organizations) options.push({ value: org.uuid, label: org.name || org.uuid });
+  const isMissing = (id) => !organizations.some((org) => org.uuid === id);
+  for (const id of keptIds.filter(isMissing)) options.push({ value: id, label: t("options_claudeOrgMissing") });
+  let noticeKey = "";
+  if (organizations.length === 0) noticeKey = "options_claudeOrgNone";
+  else if (selectedId && isMissing(selectedId)) noticeKey = "options_claudeOrgMissingNotice";
+  else if (organizations.length > 1 && !selectedId) noticeKey = "options_claudeOrgChooseRequired";
+  else if (selectedId !== savedId) noticeKey = "options_claudeOrgUnsaved";
+  return { options, value: selectedId, noticeKey };
+}
+
+let claudeOrganizations = null;
+let claudeOrgsRendered = false;
+let savedClaudeOrgId = "";
+
+function renderClaudeOrgs(selectedId) {
+  const { options, value, noticeKey } = claudeOrgChoices(claudeOrganizations, selectedId, savedClaudeOrgId);
+  claudeOrgSelect.replaceChildren(...options.map((option) => {
+    const el = document.createElement("option");
+    el.value = option.value;
+    el.textContent = option.label;
+    return el;
+  }));
+  claudeOrgSelect.value = value;
+  claudeOrgNotice.textContent = noticeKey ? t(noticeKey) : "";
+  claudeOrgsRendered = true;
+}
+
+async function fetchClaudeOrgs() {
+  try {
+    const response = await chrome.runtime.sendMessage({ type: "AI_USAGE_LIST_CLAUDE_ORGS" });
+    if (!response?.ok || !Array.isArray(response.organizations)) return null;
+    return response.organizations
+      .filter((org) => sanitizeClaudeOrgId(org?.uuid) === org?.uuid)
+      .map((org) => ({ uuid: org.uuid, name: typeof org.name === "string" ? org.name : "" }));
+  } catch {
+    return null;
+  }
+}
+
+async function loadClaudeOrgs() {
+  claudeOrgReloadButton.disabled = true;
+  claudeOrgNotice.textContent = t("options_claudeOrgLoading");
+  claudeOrganizations = await fetchClaudeOrgs();
+  savedClaudeOrgId = sanitizeClaudeOrgId((await chrome.storage.local.get(CLAUDE_ORG_ID_KEY))[CLAUDE_ORG_ID_KEY]);
+  // Read the select only now: the user may change it while the list is loading.
+  renderClaudeOrgs(claudeOrgsRendered ? sanitizeClaudeOrgId(claudeOrgSelect.value) : savedClaudeOrgId);
+  claudeOrgReloadButton.disabled = false;
 }
 
 function clampAutoRefreshMinutes(raw) {
@@ -189,18 +259,22 @@ async function load() {
   const minutes = clampAutoRefreshMinutes(stored.autoRefreshMinutes ?? DEFAULT_AUTO_REFRESH_MINUTES);
   autoRefreshInput.value = String(minutes);
   syncPresetSelectToInput();
+  await loadClaudeOrgs();
 }
 
 async function save() {
   const safeMinutes = clampAutoRefreshMinutes(autoRefreshInput.value);
   const nextLanguage = uiLanguageSelect.value;
   const languageChanged = nextLanguage !== getLanguageChoice();
+  const claudeOrgId = sanitizeClaudeOrgId(claudeOrgSelect.value);
 
   await chrome.storage.local.set({
     popupProviderPrefs: readProviderPrefs(),
     autoRefreshMinutes: safeMinutes,
     uiLanguage: nextLanguage,
     devinOrgSlug: sanitizeDevinOrgSlug(devinOrgSlugInput.value),
+    // Before the list renders the select is empty, which would read as "automatic".
+    ...(claudeOrgsRendered ? { [CLAUDE_ORG_ID_KEY]: claudeOrgId } : {}),
   });
   await chrome.storage.local.remove(LEGACY_STORAGE_KEYS);
 
@@ -209,6 +283,10 @@ async function save() {
     applyI18n();
     applyAppVersion();
     fillAutoRefreshPresetSelect();
+  }
+  if (claudeOrgsRendered) {
+    savedClaudeOrgId = claudeOrgId;
+    renderClaudeOrgs(claudeOrgId);
   }
 
   autoRefreshInput.value = String(safeMinutes);
@@ -221,6 +299,8 @@ async function save() {
 }
 
 saveButton.addEventListener("click", save);
+claudeOrgReloadButton.addEventListener("click", () => void loadClaudeOrgs());
+claudeOrgSelect.addEventListener("change", () => renderClaudeOrgs(sanitizeClaudeOrgId(claudeOrgSelect.value)));
 setupDragAndDrop();
 setupAutoRefreshControls();
 void load();

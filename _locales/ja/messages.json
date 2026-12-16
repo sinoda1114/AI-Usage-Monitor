@@ -256,5 +256,77 @@
   },
   "metric_devin_on_demand_balance": {
     "message": "オンデマンド残高"
+  },
+  "popup_expiryPrefix": {
+    "message": "有効期限:"
+  },
+  "popup_nextGrantPrefix": {
+    "message": "次回付与:"
+  },
+  "metric_cursor_models": {
+    "message": "Cursor Models"
+  },
+  "metric_cursor_other_models": {
+    "message": "その他のモデル"
+  },
+  "metric_cursor_grok_bot": {
+    "message": "Grok Bot（週間）"
+  },
+  "metric_cursor_on_demand": {
+    "message": "オンデマンド利用額"
+  },
+  "metric_claude_included_credits": {
+    "message": "セッションクレジット"
+  },
+  "metric_claude_usage_credits": {
+    "message": "使用クレジット"
+  },
+  "metric_claude_monthly_spending": {
+    "message": "月間支出"
+  },
+  "metric_claude_monthly_api_credits": {
+    "message": "APIクレジット（月額）"
+  },
+  "popup_claudeLimitsError": {
+    "message": "Claude の使用率を更新できません。ログイン状態を確認してください。表示中の数値は前回の取得値です。"
+  },
+  "options_claudeOrgLabel": {
+    "message": "Claude の組織"
+  },
+  "options_claudeOrgHint": {
+    "message": "claude.ai にログイン中のセッションを使い、この組織の使用率を読み取ります。所属する組織が1つなら自動で選びます。複数に所属している場合はここで選んでください。拡張が推測で選ぶことはありません。保存済みの組織が使えなくなったときは、候補が1つでも別の組織へ自動で切り替えず、選び直しを求めます。複数の組織に所属している場合は、選んだ組織の使用率だけを表示し、請求情報（月間 API クレジットなど）と使用量ページから読む追加情報は表示できません。これらのページはブラウザーで有効な組織を表示し、選んだ組織と照合できないためです。一覧は claude.ai から取得し、このブラウザーには選んだ組織の ID だけを保存します。"
+  },
+  "options_claudeOrgAuto": {
+    "message": "自動（所属組織が1つの場合のみ）"
+  },
+  "options_claudeOrgReload": {
+    "message": "一覧を再読み込み"
+  },
+  "options_claudeOrgLoading": {
+    "message": "Claude の組織を読み込んでいます…"
+  },
+  "options_claudeOrgLoadFailed": {
+    "message": "Claude の組織を読み込めませんでした。claude.ai にログインしてから「一覧を再読み込み」を押してください。"
+  },
+  "options_claudeOrgNone": {
+    "message": "ログイン中のアカウントに、チャットを使える Claude の組織が見つかりません。"
+  },
+  "options_claudeOrgChooseRequired": {
+    "message": "複数の Claude 組織に所属しています。使用率を更新するには、組織を選んで保存してください。"
+  },
+  "options_claudeOrgMissing": {
+    "message": "保存済みの組織（現在は利用できません）"
+  },
+  "options_claudeOrgMissingNotice": {
+    "message": "保存済みの Claude 組織は現在利用できません。別の組織を選んで保存してください。"
+  },
+  "options_claudeOrgUnsaved": {
+    "message": "選んだ組織はまだ保存されていません。「保存」を押すと反映されます。"
+  },
+  "popup_claudeOrgSelectionRequired": {
+    "message": "複数の Claude 組織に所属しています。使用率を更新するには、設定画面で組織を選んでください。"
+  },
+  "popup_claudeOrgSelectionInvalid": {
+    "message": "選択中の Claude 組織は現在利用できません。設定画面で別の組織を選んでください。"
   }
 }
