@@ -8,7 +8,7 @@ This extension reads usage metrics from the supported services' usage pages and 
 
 - Cursor usage / spending pages
 - ChatGPT Codex usage overview page
-- Claude usage and billing settings pages (and the same-origin `/api/organizations/.../usage` response when available)
+- Claude usage and billing settings pages, the same-origin `/api/organizations` list (organization ID and name, used to choose the organization), and the `/api/organizations/.../usage` response when available
 - Devin organization usage settings page (`app.devin.ai/org/{slug}/settings/usage`), when configured in extension settings
 
 The extension may process the following information locally:
@@ -23,7 +23,7 @@ The extension may process the following information locally:
 
 The extracted information is stored only in the user's Chrome browser using Chrome local storage.
 
-The extension also stores local preferences only in the browser, including popup display order, which providers are shown, whether automatic refresh is paused, the automatic refresh interval (in minutes), UI language choice, and your Devin organization slug when you enable Devin collection.
+The extension also stores local preferences only in the browser, including popup display order, which providers are shown, whether automatic refresh is paused, the automatic refresh interval (in minutes), UI language choice, your Devin organization slug when you enable Devin collection, and the Claude organization ID you choose when you belong to several Claude organizations.
 
 ## No external transmission
 
@@ -65,7 +65,7 @@ AI Usage Monitor は、Cursor・Codex・Claude の使用量情報を Chrome の�
 
 - Cursor の使用量 / spending ページ
 - ChatGPT Codex の使用状況の概要ページ
-- Claude の使用量・請求の設定ページ（取得できる場合は同一オリジンの `/api/organizations/.../usage` レスポンス）
+- Claude の使用量・請求の設定ページ、組織を選ぶための同一オリジンの `/api/organizations` 一覧（組織 ID と組織名）、取得できる場合は `/api/organizations/.../usage` レスポンス
 - Devin の組織ごとの使用量ページ（`app.devin.ai/org/{スラッグ}/settings/usage`。拡張の設定で組織スラッグを指定した場合）
 
 この拡張は、以下の情報をブラウザ内で処理する場合があります。
@@ -80,7 +80,7 @@ AI Usage Monitor は、Cursor・Codex・Claude の使用量情報を Chrome の�
 
 取得した情報は、Chrome ブラウザ内のローカルストレージにのみ保存されます。
 
-ポップアップの表示順・表示するプロバイダー・自動更新の一時停止状態・自動更新の間隔（分）・表示言語・Devin を使う場合の組織スラッグなどの設定も、同様にブラウザ内にだけ保存されます。
+ポップアップの表示順・表示するプロバイダー・自動更新の一時停止状態・自動更新の間隔（分）・表示言語・Devin を使う場合の組織スラッグ・複数の Claude 組織に所属する場合に選んだ組織 ID などの設定も、同様にブラウザ内にだけ保存されます。
 
 ## 外部送信について
 

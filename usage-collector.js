@@ -831,9 +831,12 @@ function pickClaudeOrgId(payload) {
     }
     return null;
   }
-  const preferred =
-    list.find((org) => org?.uuid || org?.id || org?.organization_uuid) ?? list[0];
-  return preferred?.uuid ?? preferred?.id ?? preferred?.organization_uuid ?? null;
+  const orgId = (org) => org?.uuid ?? org?.id ?? org?.organization_uuid ?? null;
+  const candidates = list.filter((org) =>
+    orgId(org) && (!Array.isArray(org.capabilities) || org.capabilities.includes("chat"))
+  );
+  // With several candidates the active organization is unknown, so none is picked.
+  return candidates.length === 1 ? orgId(candidates[0]) : null;
 }
 
 async function fetchClaudeJson(url) {
@@ -846,33 +849,46 @@ async function fetchClaudeJson(url) {
     },
   });
   if (!response.ok) {
-    throw new Error(`Claude API ${response.status} for ${url}`);
+    throw new Error(`Claude API returned ${response.status}`);
   }
   return response.json();
 }
 
-async function fetchClaudeMetricsFromApi() {
-  const orgs = await fetchClaudeJson("https://claude.ai/api/organizations");
-  const orgId = pickClaudeOrgId(orgs);
-  if (!orgId) return [];
+async function fetchClaudeMetricsFromApi(orgId) {
   const usage = await fetchClaudeJson(
     `https://claude.ai/api/organizations/${encodeURIComponent(orgId)}/usage`
   );
   return mapClaudeUsageJson(usage);
 }
 
+async function findSingleClaudeOrgId() {
+  try {
+    return pickClaudeOrgId(await fetchClaudeJson("https://claude.ai/api/organizations"));
+  } catch (error) {
+    console.warn("[AI Usage Monitor] Claude organization lookup failed", error);
+    return null;
+  }
+}
+
 async function collectClaudeMetrics() {
   const text = compactText();
-  if (claudeSettingsPageKind(window.location.href) === "billing") {
-    return { metrics: parseClaudeBillingMetrics(text), source: "web-collector" };
-  }
-  const modern = parseClaudeModernUsage(text);
+  const isBilling = claudeSettingsPageKind(window.location.href) === "billing";
+  const modern = isBilling ? null : parseClaudeModernUsage(text);
+  const hasLegacyUsage = /現在のセッション|current session|週間制限|weekly limit|すべてのモデル|all models|追加使用量|extra usage/i.test(text);
+  if (!isBilling && modern === null && !hasLegacyUsage) return { metrics: [], source: "web-collector" };
+  // The page shows whichever organization the browser has active, which cannot be
+  // matched to the selected one when there are several, so its values are not attributable.
+  const orgId = await findSingleClaudeOrgId();
+  if (!orgId) return { metrics: [], source: "web-collector" };
+  const collected = await collectClaudeMetricsForOrg(orgId, text, isBilling, modern);
+  return { ...collected, orgId };
+}
+
+async function collectClaudeMetricsForOrg(orgId, text, isBilling, modern) {
+  if (isBilling) return { metrics: parseClaudeBillingMetrics(text), source: "web-collector" };
   if (modern !== null) return { metrics: modern, source: "web-collector" };
-  if (!/現在のセッション|current session|週間制限|weekly limit|すべてのモデル|all models|追加使用量|extra usage/i.test(text)) {
-    return { metrics: [], source: "web-collector" };
-  }
   try {
-    const apiMetrics = await fetchClaudeMetricsFromApi();
+    const apiMetrics = await fetchClaudeMetricsFromApi(orgId);
     if (apiMetrics.length > 0) {
       const domMetrics = metricsFromBars("claude");
       for (const metric of domMetrics) {
@@ -911,7 +927,7 @@ async function sendSnapshot() {
   const metrics = collected.metrics;
   const snapshot = {
     provider,
-    ...(provider === "claude" ? { scope: claudeSettingsPageKind(window.location.href) } : {}),
+    ...(provider === "claude" ? { scope: claudeSettingsPageKind(window.location.href), orgId: collected.orgId } : {}),
     name: providerName(provider),
     source: collected.source,
     url: window.location.href,

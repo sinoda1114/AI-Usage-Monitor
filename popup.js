@@ -437,6 +437,15 @@ function providerIconMarkup(providerUi) {
   return `<span class="${iconClass}" aria-hidden="true">${providerUi.icon}</span>`;
 }
 
+const CLAUDE_LIMITS_ERROR_MESSAGE_KEYS = {
+  "org-selection-required": "popup_claudeOrgSelectionRequired",
+  "org-selection-invalid": "popup_claudeOrgSelectionInvalid",
+};
+
+function claudeLimitsErrorMessageKey(reason) {
+  return CLAUDE_LIMITS_ERROR_MESSAGE_KEYS[reason] ?? "popup_claudeLimitsError";
+}
+
 function providerCard(providerKey, snapshot) {
   const providerName = snapshot?.name || providerKey;
   const originalMetrics = Array.isArray(snapshot?.metrics) ? snapshot.metrics : [];
@@ -453,7 +462,7 @@ function providerCard(providerKey, snapshot) {
   return `
     <article class="provider ${providerUi.className}">
       <h2>${providerIconMarkup(providerUi)}<span>${escapeHtml(providerName)}</span></h2>
-      ${providerKey === "claude" && snapshot?.limitsError ? `<div class="meta">${escapeHtml(t("popup_claudeLimitsError"))}</div>` : ""}
+      ${providerKey === "claude" && snapshot?.limitsError ? `<div class="meta">${escapeHtml(t(claudeLimitsErrorMessageKey(snapshot.limitsErrorReason)))}</div>` : ""}
       ${body}
     </article>
   `;

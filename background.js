@@ -35,6 +35,9 @@ function isClaudeBillingPageUrl(tabUrl) {
 }
 
 const DEVIN_ORG_SLUG_KEY = "devinOrgSlug";
+const CLAUDE_ORG_ID_KEY = "claudeOrgId";
+const CLAUDE_BILLING_REFRESH_KEY = "claudeBillingRefreshAt";
+const CLAUDE_ORGS_URL = "https://claude.ai/api/organizations";
 const POPUP_PROVIDER_PREFS_KEY = "popupProviderPrefs";
 const STORE_KEY = "aiUsageStore";
 
@@ -227,10 +230,26 @@ chrome.runtime.onStartup.addListener(() => {
   })().catch((error) => logBackgroundError("startup handler failed", error));
 });
 
+let claudeOrgChangeInFlight = Promise.resolve();
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName !== "local" || !changes.autoRefreshMinutes) return;
-  void initAutoRefreshAlarm();
+  if (areaName !== "local") return;
+  if (changes.autoRefreshMinutes) void initAutoRefreshAlarm();
+  const orgChange = changes[CLAUDE_ORG_ID_KEY];
+  if (orgChange && sanitizeClaudeOrgId(orgChange.oldValue) !== sanitizeClaudeOrgId(orgChange.newValue)) {
+    claudeOrgChangeInFlight = claudeOrgChangeInFlight
+      .then(onClaudeOrgSelectionChanged)
+      .catch((error) => logBackgroundError("Claude organization change failed", error));
+  }
 });
+
+async function onClaudeOrgSelectionChanged() {
+  await saveLocalSnapshot({ provider: "claude", scope: "org-reset" });
+  if (await isPaused()) return;
+  const stored = await chrome.storage.local.get(POPUP_PROVIDER_PREFS_KEY);
+  if (isProviderHiddenFromPrefs(stored[POPUP_PROVIDER_PREFS_KEY], "claude")) return;
+  await refreshClaudeUsage();
+}
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== "complete" || !tab.url) return;
@@ -329,13 +348,61 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (message?.type === "AI_USAGE_LIST_CLAUDE_ORGS") {
+    if (!sender?.url?.startsWith(chrome.runtime.getURL(""))) {
+      sendResponse({ ok: false });
+      return false;
+    }
+    void listClaudeChatOrgs()
+      .then((organizations) => sendResponse({ ok: true, organizations }))
+      .catch((error) => {
+        logBackgroundError("Claude organization list failed", error);
+        sendResponse({ ok: false });
+      });
+    return true;
+  }
+
   if (message?.type === "AI_USAGE_SNAPSHOT") {
-    saveLocalSnapshot(message.snapshot)
+    const snapshot = pageSnapshotFromSender(message.snapshot, sender);
+    if (!snapshot) {
+      sendResponse({ ok: false, accepted: false });
+      return false;
+    }
+    saveLocalSnapshot(snapshot)
       .then(() => sendResponse({ ok: true, accepted: true }))
       .catch(() => sendResponse({ ok: false, accepted: false }));
     return true;
   }
 });
+
+const PAGE_SNAPSHOT_HOSTS = {
+  cursor: (host) => host === "cursor.com" || host.endsWith(".cursor.com"),
+  codex: (host) => host === "chatgpt.com",
+  claude: (host) => host === "claude.ai",
+  devin: (host) => host === "app.devin.ai" || host.endsWith(".devin.ai"),
+};
+const PAGE_SNAPSHOT_FIELDS = ["provider", "name", "source", "url", "title", "collectedAt", "metrics", "status", "diagnostic"];
+
+function senderHost(sender) {
+  try {
+    return new URL(sender?.url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+// Page collectors only report what a usage page showed; the internal scopes
+// (org-reset, limits, limits-error) and bookkeeping fields stay background-only.
+function pageSnapshotFromSender(snapshot, sender) {
+  if (sender?.id !== chrome.runtime.id || !sender.tab) return null;
+  const provider = snapshot?.provider;
+  if (!Object.hasOwn(PAGE_SNAPSHOT_HOSTS, provider) || !PAGE_SNAPSHOT_HOSTS[provider](senderHost(sender))) return null;
+  const picked = Object.fromEntries(PAGE_SNAPSHOT_FIELDS.filter((key) => key in snapshot).map((key) => [key, snapshot[key]]));
+  if (provider !== "claude") return snapshot.scope == null ? picked : null;
+  if (snapshot.scope !== "usage" && snapshot.scope !== "billing") return null;
+  const orgId = sanitizeClaudeOrgId(snapshot.orgId);
+  return { ...picked, scope: snapshot.scope, ...(orgId ? { orgId } : {}) };
+}
 
 async function getLocalUsageStore() {
   const stored = await chrome.storage.local.get(STORE_KEY);
@@ -353,10 +420,28 @@ function saveLocalSnapshot(snapshot) {
 async function persistLocalSnapshot(snapshot) {
   if (!snapshot?.provider) return getLocalUsageStore();
   const current = await getLocalUsageStore();
+  if (snapshot.scope === "org-reset") {
+    const { [snapshot.provider]: _removed, ...providers } = current.providers ?? {};
+    return writeLocalUsageStore({ updatedAt: new Date().toISOString(), providers }, true);
+  }
+  if (snapshot.provider === "claude" && "selectedOrgId" in snapshot) {
+    // A refresh that started before the selection changed must not overwrite the reset.
+    const stored = await chrome.storage.local.get(CLAUDE_ORG_ID_KEY);
+    if (sanitizeClaudeOrgId(stored[CLAUDE_ORG_ID_KEY]) !== snapshot.selectedOrgId) return current;
+    const { selectedOrgId: _selectedOrgId, ...rest } = snapshot;
+    snapshot = rest;
+  }
   const currentProvider = current.providers?.[snapshot.provider];
+  if (snapshot.provider === "claude" && (snapshot.scope === "usage" || snapshot.scope === "billing")) {
+    if (currentProvider?.orgId && snapshot.orgId !== currentProvider.orgId) return current;
+    const selectedOrgId = await readClaudeOrgSelection();
+    if (selectedOrgId && snapshot.orgId !== sanitizeClaudeOrgId(selectedOrgId)) return current;
+  }
   const hasMetrics = Array.isArray(snapshot.metrics) && snapshot.metrics.length > 0;
   const currentHasMetrics = Array.isArray(currentProvider?.metrics) && currentProvider.metrics.length > 0;
-  if (!hasMetrics && currentHasMetrics && snapshot.scope !== "limits-error") {
+  // An empty Claude page result must not wipe the stored organization or error reason.
+  const keepCurrent = currentHasMetrics || (snapshot.provider === "claude" && currentProvider);
+  if (!hasMetrics && keepCurrent && snapshot.scope !== "limits-error") {
     latestStore = current;
     return current;
   }
@@ -368,23 +453,29 @@ async function persistLocalSnapshot(snapshot) {
     const retainedBillingIds = new Set(["claude-included-credits", "claude-usage-credits", "claude-monthly-spending", "claude-monthly-api-credits"]);
     const previousMetrics = Array.isArray(currentProvider?.metrics) ? currentProvider.metrics : [];
     if (snapshot.scope === "limits") {
+      const orgChanged = Boolean(currentProvider?.orgId && currentProvider.orgId !== snapshot.orgId);
+      const sameOrgProvider = orgChanged ? undefined : currentProvider;
       providerSnapshot = {
-        ...currentProvider,
+        ...sameOrgProvider,
         ...snapshot,
         scope: "usage",
-        metrics: [...snapshot.metrics, ...previousMetrics.filter((metric) => retainedBillingIds.has(metric.id))],
-        billingCollectedAt: currentProvider?.billingCollectedAt,
+        metrics: [...snapshot.metrics, ...(orgChanged ? [] : previousMetrics.filter((metric) => retainedBillingIds.has(metric.id)))],
+        billingCollectedAt: sameOrgProvider?.billingCollectedAt,
         limitsCollectedAt: snapshot.collectedAt,
         apiMetricIds: snapshot.metrics.filter(isLimitMetric).map((metric) => metric.id),
         limitsError: false,
+        limitsErrorReason: null,
       };
+      if (orgChanged) await chrome.storage.local.remove(CLAUDE_BILLING_REFRESH_KEY);
     } else if (snapshot.scope === "billing") {
       const usageMetrics = previousMetrics.filter((metric) => !isBillingMetric(metric));
       providerSnapshot = {
         ...(usageMetrics.length > 0 ? currentProvider : snapshot),
         metrics: [...usageMetrics, ...snapshot.metrics.filter(isBillingMetric)],
         billingCollectedAt: snapshot.collectedAt,
+        orgId: currentProvider?.orgId ?? snapshot.orgId,
         limitsError: currentProvider?.limitsError,
+        limitsErrorReason: currentProvider?.limitsErrorReason,
       };
     } else {
       const keepApiLimits = Boolean(currentProvider?.limitsCollectedAt && !currentProvider?.limitsError);
@@ -399,24 +490,33 @@ async function persistLocalSnapshot(snapshot) {
         billingCollectedAt: currentProvider?.billingCollectedAt,
         limitsCollectedAt: currentProvider?.limitsCollectedAt,
         apiMetricIds: currentProvider?.apiMetricIds,
+        orgId: currentProvider?.orgId ?? snapshot.orgId,
         limitsError: currentProvider?.limitsError,
+        limitsErrorReason: currentProvider?.limitsErrorReason,
         collectedAt: keepApiLimits ? currentProvider.limitsCollectedAt : snapshot.collectedAt,
       };
     }
   }
   if (snapshot.provider === "claude" && snapshot.scope === "limits-error") {
+    // Without a usable selection, stored values cannot be tied to any organization.
+    const selectionMissing = Boolean(snapshot.limitsErrorReason);
     providerSnapshot = { ...snapshot, ...currentProvider, scope: "usage", limitsError: true,
-      metrics: currentProvider?.metrics || [] };
+      limitsErrorReason: snapshot.limitsErrorReason ?? null,
+      metrics: selectionMissing ? [] : currentProvider?.metrics || [] };
   }
 
-  const next = {
+  return writeLocalUsageStore({
     updatedAt: new Date().toISOString(),
     providers: {
       ...(current.providers ?? {}),
       [snapshot.provider]: providerSnapshot,
     },
-  };
+  });
+}
+
+async function writeLocalUsageStore(next, resetsClaudeBilling = false) {
   await chrome.storage.local.set({ [STORE_KEY]: next });
+  if (resetsClaudeBilling) await chrome.storage.local.remove(CLAUDE_BILLING_REFRESH_KEY);
   latestStore = next;
   return next;
 }
@@ -457,47 +557,112 @@ function claudeMetricsFromLegacyUsage(usage) {
   });
 }
 
-async function refreshClaudeLimits() {
-  async function getJson(url) {
-    const response = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
-    if (!response.ok) throw new Error(`Claude API returned ${response.status}`);
-    return response.json();
-  }
-  const organizations = await getJson("https://claude.ai/api/organizations");
+function sanitizeClaudeOrgId(value) {
+  const id = typeof value === "string" ? value.trim() : "";
+  return /^[A-Za-z0-9_-]{1,100}$/.test(id) ? id : "";
+}
+
+async function getClaudeJson(url) {
+  const response = await fetch(url, { credentials: "include", headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`Claude API returned ${response.status}`);
+  return response.json();
+}
+
+async function fetchClaudeChatOrgs() {
+  const organizations = await getClaudeJson(CLAUDE_ORGS_URL);
   if (!Array.isArray(organizations)) throw new Error("Claude organization response is invalid");
-  const org = organizations.find((item) => item?.uuid && item.capabilities?.includes("chat"));
-  if (!org) throw new Error("Claude chat organization not found");
-  const usage = await getJson(`https://claude.ai/api/organizations/${encodeURIComponent(org.uuid)}/usage`);
+  return organizations.filter((item) => sanitizeClaudeOrgId(item?.uuid) === item?.uuid && item.capabilities?.includes("chat"));
+}
+
+async function listClaudeChatOrgs() {
+  const chatOrgs = await fetchClaudeChatOrgs();
+  return chatOrgs.map((org) => ({ uuid: org.uuid, name: typeof org.name === "string" ? org.name.slice(0, 200) : "" }));
+}
+
+class ClaudeOrgSelectionError extends Error {
+  constructor(reason) {
+    super(`Claude organization selection is ${reason === "org-selection-required" ? "required" : "unavailable"}`);
+    this.reason = reason;
+  }
+}
+
+// The extension cannot read which organization the browser has active, so with
+// several chat organizations only an explicit, still-valid selection is used.
+// A saved selection that no longer matches is never swapped for another organization.
+function resolveClaudeChatOrg(chatOrgs, selectedId) {
+  if (chatOrgs.length === 0) throw new Error("Claude chat organization not found");
+  if (selectedId) {
+    const id = sanitizeClaudeOrgId(selectedId);
+    const selected = id && chatOrgs.find((org) => org.uuid === id);
+    if (selected) return selected;
+    throw new ClaudeOrgSelectionError("org-selection-invalid");
+  }
+  if (chatOrgs.length === 1) return chatOrgs[0];
+  throw new ClaudeOrgSelectionError("org-selection-required");
+}
+
+async function readClaudeOrgSelection() {
+  const stored = await chrome.storage.local.get(CLAUDE_ORG_ID_KEY);
+  return stored[CLAUDE_ORG_ID_KEY];
+}
+
+async function refreshClaudeLimits(selectedOrgId, org) {
+  selectedOrgId ??= await readClaudeOrgSelection();
+  org ??= resolveClaudeChatOrg(await fetchClaudeChatOrgs(), selectedOrgId);
+  const usage = await getClaudeJson(`${CLAUDE_ORGS_URL}/${encodeURIComponent(org.uuid)}/usage`);
   const modern = claudeMetricsFromLimits(Array.isArray(usage?.limits) ? usage.limits : []);
   const metrics = [...modern, ...claudeMetricsFromLegacyUsage(usage).filter((metric) => !modern.some((m) => m.id === metric.id))];
   if (!metrics.some((metric) => metric.id === "claude-weekly")) throw new Error("Claude weekly usage is unavailable");
-  await saveLocalSnapshot({ provider: "claude", scope: "limits", name: "Claude", url: CLAUDE_USAGE_URL,
-    title: "Claude", source: "claude-api", collectedAt: new Date().toISOString(), status: "ok", metrics });
+  await saveLocalSnapshot({ provider: "claude", scope: "limits", name: "Claude", url: CLAUDE_USAGE_URL, orgId: org.uuid,
+    selectedOrgId: sanitizeClaudeOrgId(selectedOrgId), title: "Claude", source: "claude-api", collectedAt: new Date().toISOString(), status: "ok", metrics });
+}
+
+/**
+ * Returns whether the billing page can be attributed to the organization in use.
+ * That page shows whichever organization the browser has active, which only
+ * matches when exactly one chat organization is known and it was resolved.
+ */
+async function refreshClaudeUsage() {
+  const selectedOrgId = await readClaudeOrgSelection();
+  let chatOrgs = null;
+  let org = null;
+  try {
+    chatOrgs = await fetchClaudeChatOrgs();
+    org = resolveClaudeChatOrg(chatOrgs, selectedOrgId);
+    await refreshClaudeLimits(selectedOrgId, org);
+  } catch (error) {
+    logBackgroundError("Claude usage refresh failed", error);
+    await saveLocalSnapshot({ provider: "claude", scope: "limits-error", name: "Claude", url: CLAUDE_USAGE_URL,
+      source: "claude-api", collectedAt: null, metrics: [], limitsErrorReason: error?.reason ?? null,
+      selectedOrgId: sanitizeClaudeOrgId(selectedOrgId) });
+  }
+  return chatOrgs?.length === 1 && org !== null;
 }
 
 async function refreshAllUsagePages({ forceBilling = false } = {}) {
   if (await isPaused()) return false;
   const urls = await getCollectorUrls();
   const store = await getLocalUsageStore();
-  const billingRefresh = await chrome.storage.local.get("claudeBillingRefreshAt");
+  const billingRefresh = await chrome.storage.local.get(CLAUDE_BILLING_REFRESH_KEY);
   const billingAge = Date.now() - Math.max(
     Date.parse(store.providers?.claude?.billingCollectedAt ?? "") || 0,
-    Number(billingRefresh.claudeBillingRefreshAt) || 0
+    Number(billingRefresh[CLAUDE_BILLING_REFRESH_KEY]) || 0
   );
+  let claudeBillingAttributable = false;
   for (const url of urls) {
+    if (url === CLAUDE_USAGE_URL) {
+      claudeBillingAttributable = await refreshClaudeUsage();
+      continue;
+    }
+    if (url === CLAUDE_BILLING_URL && !claudeBillingAttributable) continue;
     if (url === CLAUDE_BILLING_URL && !forceBilling && billingAge >= 0 && billingAge < 86400000) continue;
     try {
-      if (url === CLAUDE_USAGE_URL) await refreshClaudeLimits();
-      else await openOrFocusCollectorTab(url);
+      await openOrFocusCollectorTab(url);
       if (url === CLAUDE_BILLING_URL) {
-        await chrome.storage.local.set({ claudeBillingRefreshAt: Date.now() });
+        await chrome.storage.local.set({ [CLAUDE_BILLING_REFRESH_KEY]: Date.now() });
       }
     } catch (error) {
       logBackgroundError(`refresh failed for ${url}`, error);
-      if (url === CLAUDE_USAGE_URL) {
-        await saveLocalSnapshot({ provider: "claude", scope: "limits-error", name: "Claude", url: CLAUDE_USAGE_URL,
-          source: "claude-api", collectedAt: null, metrics: [] });
-      }
     }
   }
   return true;

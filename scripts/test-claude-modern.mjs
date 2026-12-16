@@ -75,7 +75,11 @@ assert.equal(loading.sandbox.metricsFromBars("claude").length, 0, "loading must 
 
 const starting = collector("Claude 設定 使用量");
 let requests = 0;
-starting.sandbox.fetch = async () => { requests++; throw new TypeError("Failed to fetch"); };
+starting.sandbox.fetch = async (url) => {
+  if (url.endsWith("/organizations")) return { ok: true, json: async () => [{ uuid: "org" }] };
+  requests++;
+  throw new TypeError("Failed to fetch");
+};
 const pending = await starting.sandbox.collectClaudeMetrics();
 assert.equal(requests, 0, "loading page must not start the legacy API request");
 assert.equal(pending.metrics.length, 0);
@@ -87,7 +91,10 @@ assert.equal(requests, 0, "loaded modern page must collect without the legacy AP
 const fallback = collector("現在のセッション 42% 使用済み");
 let warnings = 0;
 fallback.sandbox.console = { ...console, warn: () => warnings++ };
-fallback.sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };
+fallback.sandbox.fetch = async (url) => {
+  if (url.endsWith("/organizations")) return { ok: true, json: async () => [{ uuid: "org" }] };
+  throw new TypeError("Failed to fetch");
+};
 const fallbackResult = await fallback.sandbox.collectClaudeMetrics();
 assert.equal(fallbackResult.metrics.find((metric) => metric.id === "claude-current-session")?.usedPercentage, 42);
 assert.equal(warnings, 0, "successful DOM fallback must not report an extension error");
@@ -95,7 +102,10 @@ assert.equal(warnings, 0, "successful DOM fallback must not report an extension 
 const failedFallback = collector("現在のセッション データを読み込めません");
 let failureWarnings = 0;
 failedFallback.sandbox.console = { ...console, warn: () => failureWarnings++ };
-failedFallback.sandbox.fetch = async () => { throw new TypeError("Failed to fetch"); };
+failedFallback.sandbox.fetch = async (url) => {
+  if (url.endsWith("/organizations")) return { ok: true, json: async () => [{ uuid: "org" }] };
+  throw new TypeError("Failed to fetch");
+};
 assert.equal((await failedFallback.sandbox.collectClaudeMetrics()).metrics.length, 0);
 assert.equal(failureWarnings, 1, "failed API and DOM collection must still be reported");
 

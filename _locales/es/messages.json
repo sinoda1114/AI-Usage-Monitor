@@ -289,5 +289,44 @@
   },
   "popup_claudeLimitsError": {
     "message": "No se pudo actualizar el uso de Claude. Comprueba tu sesión. Los valores mostrados son de la actualización anterior."
+  },
+  "options_claudeOrgLabel": {
+    "message": "Organización de Claude"
+  },
+  "options_claudeOrgHint": {
+    "message": "El uso de Claude se lee para esta organización mediante tu sesión iniciada en claude.ai. Si perteneces a una sola organización, se elige automáticamente. Si perteneces a varias, elige una aquí; la extensión no adivina. Si la organización guardada deja de estar disponible, la extensión te pide elegir de nuevo y nunca cambia sola a otra organización, aunque solo quede una. Con varias organizaciones solo se muestra el uso de la organización elegida; la información de facturación (como los créditos mensuales de API) y los datos adicionales de la página de uso no se pueden mostrar, porque esas páginas muestran la organización activa en el navegador y no se pueden asociar con la elegida. La lista proviene de claude.ai y en este navegador solo se guarda el ID de la organización elegida."
+  },
+  "options_claudeOrgAuto": {
+    "message": "Automático (solo si perteneces a una organización)"
+  },
+  "options_claudeOrgReload": {
+    "message": "Recargar lista"
+  },
+  "options_claudeOrgLoading": {
+    "message": "Cargando organizaciones de Claude…"
+  },
+  "options_claudeOrgLoadFailed": {
+    "message": "No se pudieron cargar las organizaciones de Claude. Inicia sesión en claude.ai y pulsa «Recargar lista»."
+  },
+  "options_claudeOrgNone": {
+    "message": "No se encontró ninguna organización de Claude con chat para la cuenta iniciada."
+  },
+  "options_claudeOrgChooseRequired": {
+    "message": "Perteneces a varias organizaciones de Claude. Elige una y guarda para actualizar el uso de Claude."
+  },
+  "options_claudeOrgMissing": {
+    "message": "Organización guardada (ya no disponible)"
+  },
+  "options_claudeOrgMissingNotice": {
+    "message": "La organización de Claude guardada ya no está disponible. Elige otra y guarda."
+  },
+  "options_claudeOrgUnsaved": {
+    "message": "La organización elegida aún no se ha guardado. Pulsa «Guardar» para aplicarla."
+  },
+  "popup_claudeOrgSelectionRequired": {
+    "message": "Perteneces a varias organizaciones de Claude. Elige una en Configuración para actualizar el uso de Claude."
+  },
+  "popup_claudeOrgSelectionInvalid": {
+    "message": "La organización de Claude seleccionada ya no está disponible. Elige otra en Configuración."
   }
 }

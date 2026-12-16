@@ -36,6 +36,11 @@ assert.ok(card.indexOf("週間制限") < card.indexOf("セッションクレジ�
 assert.ok(card.indexOf("セッションクレジット") < card.indexOf("月間支出"));
 assert.ok(card.indexOf("月間支出") < card.indexOf("APIクレジット（月額）"));
 assert.match(sandbox.providerCard("claude", { limitsError: true, metrics: [] }), /Claude の使用率を更新できません/);
+const selectionRequired = sandbox.providerCard("claude", { limitsError: true, limitsErrorReason: "org-selection-required", metrics: [] });
+assert.equal(selectionRequired.includes(messages.popup_claudeOrgSelectionRequired.message), true);
+assert.doesNotMatch(selectionRequired, /前回の取得値/);
+assert.equal(sandbox.providerCard("claude", { limitsError: true, limitsErrorReason: "org-selection-invalid", metrics: [] })
+  .includes(messages.popup_claudeOrgSelectionInvalid.message), true);
 assert.doesNotMatch(sandbox.metricRow({ id: "claude-fable", label: "Fable", usedPercentage: 63, resetAt: "2026-11-14T16:00:00.000Z" }), /2026-11-14T/);
 assert.match(sandbox.metricRow({ id: "cursor-grok-bot", usedPercentage: 8 }), /Grok Bot（週間）/);
 const onDemand = sandbox.metricRow({ id: "cursor-on-demand", usedPercentage: 75, resetAt: "11月6日", detail: "$22.63 / $30" });
