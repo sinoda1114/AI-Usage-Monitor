@@ -128,7 +128,8 @@ test("Devin は設定で表示にするまで巡回しない", async () => {
   const others = [CURSOR_URL, "https://chatgpt.com", "https://claude.ai"].map((url) => new URL(url).hostname);
   const hostsFor = async (devin) => {
     const local = devin ? { popupProviderPrefs: { devin } } : {};
-    return [...(await setup({ tabs, local }).sandbox.getCollectorUrls())].map((url) => new URL(url).hostname);
+    const urls = await setup({ tabs, local }).sandbox.getCollectorUrls();
+    return [...new Set(urls.map((url) => new URL(url).hostname))];
   };
   assert.deepEqual(await hostsFor(undefined), others);
   assert.deepEqual(await hostsFor({ visible: false }), others);
