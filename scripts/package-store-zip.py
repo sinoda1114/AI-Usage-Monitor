@@ -43,7 +43,7 @@ def main() -> None:
         if not loc.is_dir():
             raise SystemExit(f"missing dir: {loc}")
         for path in sorted(loc.rglob("*")):
-            if path.is_file():
+            if path.is_file() and not any(part.startswith(".") for part in path.relative_to(loc).parts):
                 arc = path.relative_to(ROOT).as_posix()
                 zf.write(path, arcname=arc)
 

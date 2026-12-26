@@ -222,6 +222,11 @@ button.warn.is-paused {
   flex-wrap: wrap;
 }
 
+.line > strong {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .line-sub {
   color: #9bb0c7;
   font-size: 11px;

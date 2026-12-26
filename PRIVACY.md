@@ -4,11 +4,11 @@ AI Usage Monitor is a Chrome extension that displays usage information from Curs
 
 ## Information handled by this extension
 
-This extension reads usage metrics from the supported services' official usage surfaces. Where available, it prefers the same-origin usage JSON responses those pages already load in your logged-in session; otherwise it reads metrics displayed on the page.
+This extension reads usage metrics from the supported services' usage pages and usage JSON responses in your logged-in session. Claude weekly and Fable usage is requested by the background service worker without opening a usage page; other metrics may be read from their pages.
 
 - Cursor usage / spending pages
-- ChatGPT Codex usage analytics page
-- Claude usage settings page (and the same-origin `/api/organizations/.../usage` response when available)
+- ChatGPT Codex usage overview page
+- Claude usage and billing settings pages, the same-origin `/api/organizations` list (organization ID and name, used to choose the organization), and the `/api/organizations/.../usage` response when available
 - Devin organization usage settings page (`app.devin.ai/org/{slug}/settings/usage`), when configured in extension settings
 
 The extension may process the following information locally:
@@ -16,13 +16,14 @@ The extension may process the following information locally:
 - Usage metrics from those pages or same-origin usage responses
 - Reset times
 - Remaining credit or usage limit information
+- Included session credit balances and expiry dates, usage credit balances, monthly spending, and monthly API credit grant amounts and next grant dates when displayed
 - Page URL and page title, for diagnostic and display purposes
 
 ## Local storage
 
 The extracted information is stored only in the user's Chrome browser using Chrome local storage.
 
-The extension also stores local preferences only in the browser, including popup display order, which providers are shown, whether automatic refresh is paused, the automatic refresh interval (in minutes), UI language choice, and your Devin organization slug when you enable Devin collection.
+The extension also stores local preferences only in the browser, including popup display order, which providers are shown, whether automatic refresh is paused, the automatic refresh interval (in minutes), UI language choice, your Devin organization slug when you enable Devin collection, and the Claude organization ID you choose when you belong to several Claude organizations.
 
 ## No external transmission
 
@@ -60,11 +61,11 @@ AI Usage Monitor は、Cursor・Codex・Claude の使用量情報を Chrome の�
 
 ## この拡張が扱う情報
 
-この拡張は、対応サービスの公式使用量画面から情報を読み取ります。可能な場合は、ログイン済みセッションでそれらのページが既に取得している同一オリジンの使用量 JSON を優先し、取れない場合はページ上の表示を読み取ります。
+この拡張は、対応サービスの使用量画面やログイン済みセッションの使用量 JSON から情報を読み取ります。Claude の週間使用率と Fable は、使用量ページを開かず拡張のバックグラウンドから取得します。その他の項目は画面から読み取る場合があります。
 
 - Cursor の使用量 / spending ページ
-- ChatGPT Codex の usage analytics ページ
-- Claude の usage settings ページ（取得できる場合は同一オリジンの `/api/organizations/.../usage` レスポンス）
+- ChatGPT Codex の使用状況の概要ページ
+- Claude の使用量・請求の設定ページ、組織を選ぶための同一オリジンの `/api/organizations` 一覧（組織 ID と組織名）、取得できる場合は `/api/organizations/.../usage` レスポンス
 - Devin の組織ごとの使用量ページ（`app.devin.ai/org/{スラッグ}/settings/usage`。拡張の設定で組織スラッグを指定した場合）
 
 この拡張は、以下の情報をブラウザ内で処理する場合があります。
@@ -72,13 +73,14 @@ AI Usage Monitor は、Cursor・Codex・Claude の使用量情報を Chrome の�
 - 使用量メトリクス（ページ表示または同一オリジンの使用量レスポンス）
 - リセット時刻
 - 残りクレジットや使用制限に関する情報
+- 画面に表示される付属セッションクレジットの残高・有効期限、使用クレジットの残高、月間支出、月間APIクレジット付与額・次回付与日
 - 診断・表示目的のページ URL とページタイトル
 
 ## 保存先
 
 取得した情報は、Chrome ブラウザ内のローカルストレージにのみ保存されます。
 
-ポップアップの表示順・表示するプロバイダー・自動更新の一時停止状態・自動更新の間隔（分）・表示言語・Devin を使う場合の組織スラッグなどの設定も、同様にブラウザ内にだけ保存されます。
+ポップアップの表示順・表示するプロバイダー・自動更新の一時停止状態・自動更新の間隔（分）・表示言語・Devin を使う場合の組織スラッグ・複数の Claude 組織に所属する場合に選んだ組織 ID などの設定も、同様にブラウザ内にだけ保存されます。
 
 ## 外部送信について
 

@@ -149,7 +149,7 @@ function formatResetDate(date) {
 }
 
 function weekdayIndexFromLabel(label) {
-  const value = String(label || "").trim().toLowerCase();
+  const value = String(label || "").trim().toLowerCase().replace(/曜日$/, "");
   const ja = ["日", "月", "火", "水", "木", "金", "土"];
   const jaIdx = ja.indexOf(value);
   if (jaIdx >= 0) return jaIdx;
@@ -200,6 +200,11 @@ const MONTH_ABBREVIATIONS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "a
 function normalizeResetValue(rawValue, metric, collectedAt) {
   let value = String(rawValue || "").trim();
   if (!value) return "";
+
+  if (/^\d{4}-\d{2}-\d{2}T/.test(value)) {
+    const date = new Date(value);
+    if (!Number.isNaN(date.getTime())) return formatResetDateTime(date, metric);
+  }
 
   value = value
     .replace(/^(?:reset|リセット)[:：]\s*/i, "")
@@ -360,8 +365,12 @@ function metricRow(metric, collectedAt) {
   const resetMeta = metric.resetAt
     ? `${t("popup_resetPrefix")} ${normalizeResetValue(metric.resetAt, metric, collectedAt)}`
     : "";
-  const rawDetail = metric.resetAt ? "" : metric.detail || "";
+  const rawDetail = metric.detail || "";
   const detail = percentage === null && String(rawDetail) === String(rightText) ? "" : rawDetail;
+  const creditMeta = [
+    metric.expiresAt ? `${t("popup_expiryPrefix")} ${metric.expiresAt}` : "",
+    metric.nextGrantAt ? `${t("popup_nextGrantPrefix")} ${metric.nextGrantAt}` : "",
+  ].filter(Boolean).join(" · ");
 
   return `
     <div class="metric">
@@ -374,6 +383,7 @@ function metricRow(metric, collectedAt) {
       </div>
       ${percentage === null ? "" : `<div class="bar"><span style="width:${percentage}%"></span></div>`}
       ${detail ? `<div class="meta">${escapeHtml(detail)}</div>` : ""}
+      ${creditMeta ? `<div class="meta">${escapeHtml(creditMeta)}</div>` : ""}
     </div>
   `;
 }
@@ -384,9 +394,22 @@ function providerIconMarkup(providerUi) {
   return `<span class="${iconClass}" aria-hidden="true">${providerUi.icon}</span>`;
 }
 
+const CLAUDE_LIMITS_ERROR_MESSAGE_KEYS = {
+  "org-selection-required": "popup_claudeOrgSelectionRequired",
+  "org-selection-invalid": "popup_claudeOrgSelectionInvalid",
+};
+
+function claudeLimitsErrorMessageKey(reason) {
+  return CLAUDE_LIMITS_ERROR_MESSAGE_KEYS[reason] ?? "popup_claudeLimitsError";
+}
+
 function providerCard(providerKey, snapshot) {
   const providerName = snapshot?.name || providerKey;
-  const metrics = Array.isArray(snapshot?.metrics) ? snapshot.metrics : [];
+  const originalMetrics = Array.isArray(snapshot?.metrics) ? snapshot.metrics : [];
+  const metrics = providerKey === "claude"
+    ? [...originalMetrics.filter((metric) => metric.id !== "claude-monthly-api-credits"),
+      ...originalMetrics.filter((metric) => metric.id === "claude-monthly-api-credits")]
+    : originalMetrics;
   const providerUi = PROVIDER_UI[providerKey] ?? { icon: "•", className: "provider-default" };
   const body =
     metrics.length > 0
@@ -396,6 +419,7 @@ function providerCard(providerKey, snapshot) {
   return `
     <article class="provider ${providerUi.className}">
       <h2>${providerIconMarkup(providerUi)}<span>${escapeHtml(providerName)}</span></h2>
+      ${providerKey === "claude" && snapshot?.limitsError ? `<div class="meta">${escapeHtml(t(claudeLimitsErrorMessageKey(snapshot.limitsErrorReason)))}</div>` : ""}
       ${body}
     </article>
   `;

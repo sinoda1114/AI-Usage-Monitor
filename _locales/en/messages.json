@@ -256,5 +256,77 @@
   },
   "metric_devin_on_demand_balance": {
     "message": "On-demand balance"
+  },
+  "popup_expiryPrefix": {
+    "message": "Expires:"
+  },
+  "popup_nextGrantPrefix": {
+    "message": "Next grant:"
+  },
+  "metric_cursor_models": {
+    "message": "Cursor Models"
+  },
+  "metric_cursor_other_models": {
+    "message": "Other Models"
+  },
+  "metric_cursor_grok_bot": {
+    "message": "Grok Bot (weekly)"
+  },
+  "metric_cursor_on_demand": {
+    "message": "On-demand spending"
+  },
+  "metric_claude_included_credits": {
+    "message": "Session credits"
+  },
+  "metric_claude_usage_credits": {
+    "message": "Usage credits"
+  },
+  "metric_claude_monthly_spending": {
+    "message": "Monthly spending"
+  },
+  "metric_claude_monthly_api_credits": {
+    "message": "API credits (monthly)"
+  },
+  "popup_claudeLimitsError": {
+    "message": "Could not update Claude usage. Check your sign-in. Displayed values are from the previous update."
+  },
+  "options_claudeOrgLabel": {
+    "message": "Claude organization"
+  },
+  "options_claudeOrgHint": {
+    "message": "Claude usage is read for this organization through your signed-in claude.ai session. If you belong to one organization it is chosen automatically. If you belong to several, choose one here; the extension does not guess. If the saved organization becomes unavailable, the extension asks you to choose again and never switches to another organization on its own, even when only one is left. With several organizations, only the selected organization's usage is shown; billing information (such as monthly API credits) and the extra details read from the usage page cannot be shown, because those pages show whichever organization is active in the browser and cannot be matched to the selected one. The list comes from claude.ai and only the selected organization ID is saved in this browser."
+  },
+  "options_claudeOrgAuto": {
+    "message": "Automatic (only when you belong to one organization)"
+  },
+  "options_claudeOrgReload": {
+    "message": "Reload list"
+  },
+  "options_claudeOrgLoading": {
+    "message": "Loading Claude organizations…"
+  },
+  "options_claudeOrgLoadFailed": {
+    "message": "Could not load Claude organizations. Sign in to claude.ai, then press Reload list."
+  },
+  "options_claudeOrgNone": {
+    "message": "No Claude chat organization was found for the signed-in account."
+  },
+  "options_claudeOrgChooseRequired": {
+    "message": "You belong to several Claude organizations. Choose one and save to update Claude usage."
+  },
+  "options_claudeOrgMissing": {
+    "message": "Saved organization (no longer available)"
+  },
+  "options_claudeOrgMissingNotice": {
+    "message": "The saved Claude organization is no longer available. Choose another one and save."
+  },
+  "options_claudeOrgUnsaved": {
+    "message": "The selected organization is not saved yet. Press Save to apply it."
+  },
+  "popup_claudeOrgSelectionRequired": {
+    "message": "You belong to several Claude organizations. Choose one in Settings to update Claude usage."
+  },
+  "popup_claudeOrgSelectionInvalid": {
+    "message": "The selected Claude organization is no longer available. Choose another one in Settings."
   }
 }

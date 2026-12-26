@@ -85,6 +85,15 @@ const cases = [
       "Fable 1時間17分後にリセット 11% 使用済み",
   },
   {
+    name: "日本語 UI（Fable案内文が週間%を奪う回帰）",
+    text:
+      "プラン使用制限 Max (20x) 現在のセッション 3時間35分後にリセット 44% 使用済み " +
+      "週間制限 Fable 5は引き続きMaxプランに含まれます。" +
+      "利用クレジット設定を求めるメッセージが表示された場合は、Claude Codeを再起動してください。 " +
+      "すべてのモデル 1:00 (日)にリセット 59% 使用済み " +
+      "Fable 0:59 (日)にリセット 4% 使用済み",
+  },
+  {
     name: "英語 UI（current session + weekly + extra usage）",
     text:
       "Usage current session 67% used Resets in 2 hours later " +
@@ -135,6 +144,16 @@ const expectations = {
     if (weekly?.resetAt !== "1時間17分後にリセット") problems.push(`weekly reset bad: ${weekly?.resetAt}`);
     if (fable?.usedPercentage !== 11) problems.push("fable% != 11");
     if (fable?.resetAt !== "1時間17分後にリセット") problems.push(`fable reset bad: ${fable?.resetAt}`);
+    return problems;
+  },
+  "日本語 UI（Fable案内文が週間%を奪う回帰）": (metrics) => {
+    const weekly = metrics.find((m) => m.id === "claude-weekly");
+    const fable = metrics.find((m) => m.id === "claude-fable");
+    const problems = [];
+    if (weekly?.usedPercentage !== 59) problems.push(`weekly% != 59 got ${weekly?.usedPercentage}`);
+    if (fable?.usedPercentage !== 4) problems.push(`fable% != 4 got ${fable?.usedPercentage}`);
+    if (fable?.usedPercentage === 59) problems.push("fable incorrectly reused weekly %");
+    if (fable?.resetAt !== "0:59 (日)にリセット") problems.push(`fable reset bad: ${fable?.resetAt}`);
     return problems;
   },
   "英語 UI（current session + weekly + extra usage）": (metrics) => {
