@@ -403,9 +403,12 @@ async function openCollectorTab(url) {
 
   if (tab) {
     if (!tab.url || tab.status === "loading") return;
-    const stillOurs = !previous.landedUrl || previous.landedUrl === tab.url || looksLikeSignInUrl(tab.url);
+    // Until the landing URL is known, a tab someone has looked at may show a page of theirs.
+    const visited = tab.active || (tab.lastAccessed ?? 0) > previous.openedAt;
+    const stillOurs =
+      looksLikeSignInUrl(tab.url) || (previous.landedUrl ? previous.landedUrl === tab.url : !visited);
     if (stillOurs) {
-      await rememberOpenedTab(url, { id: tab.id, landedUrl: tab.url });
+      await rememberOpenedTab(url, { ...previous, landedUrl: tab.url });
       // Leave the tab alone while someone may be signing in there.
       const idle = !tab.active && Date.now() - (tab.lastAccessed ?? 0) > OPENED_TAB_IDLE_MS;
       if (idle) await chrome.tabs.update(tab.id, { url });
@@ -414,7 +417,7 @@ async function openCollectorTab(url) {
   }
 
   const created = await createBackgroundTab(url);
-  if (created?.id) await rememberOpenedTab(url, { id: created.id });
+  if (created?.id) await rememberOpenedTab(url, { id: created.id, openedAt: created.lastAccessed ?? Date.now() });
 }
 
 // Tab ids only mean something until the browser closes, hence session storage (Chrome 102+).

@@ -102,6 +102,17 @@ test("開いたタブを利用者が別の用途に使ったら、そのタブ�
   assert.deepEqual(state.tabs.map((tab) => tab.url), ["https://cursor.com/docs", CURSOR_URL]);
 });
 
+test("開いた直後、次の更新より前に別の用途に使われたタブも移動させない", async () => {
+  const { state, sandbox } = setup({ redirects: { [CURSOR_URL]: SIGN_IN } });
+  await sandbox.openOrFocusCollectorTab(CURSOR_URL);
+  Object.assign(state.tabs[0], { url: "https://cursor.com/docs", lastAccessed: state.now + MINUTE });
+  for (let i = 0; i < 3; i++) {
+    state.now += 60 * MINUTE;
+    await sandbox.openOrFocusCollectorTab(CURSOR_URL);
+  }
+  assert.deepEqual(state.tabs.map((tab) => tab.url), ["https://cursor.com/docs", SIGN_IN]);
+});
+
 test("Devin の作業中のタブを使用量ページへ移動させない", async () => {
   const session = "https://app.devin.ai/org/my-org/sessions/abc";
   const { state, sandbox } = setup({ tabs: [{ id: 1, url: session, active: true }] });
@@ -114,8 +125,12 @@ test("Devin の作業中のタブを使用量ページへ移動させない", as
 
 test("Devin は設定で表示にするまで巡回しない", async () => {
   const tabs = [{ id: 1, url: "https://app.devin.ai/org/my-org/sessions/abc" }];
-  const urlsFor = (local) => setup({ tabs, local }).sandbox.getCollectorUrls();
-  assert.equal((await urlsFor({})).includes(DEVIN_USAGE_URL), false);
-  assert.equal((await urlsFor({ popupProviderPrefs: { devin: { visible: false } } })).includes(DEVIN_USAGE_URL), false);
-  assert.equal((await urlsFor({ popupProviderPrefs: { devin: { visible: true } } })).includes(DEVIN_USAGE_URL), true);
+  const others = [CURSOR_URL, "https://chatgpt.com", "https://claude.ai"].map((url) => new URL(url).hostname);
+  const hostsFor = async (devin) => {
+    const local = devin ? { popupProviderPrefs: { devin } } : {};
+    return [...(await setup({ tabs, local }).sandbox.getCollectorUrls())].map((url) => new URL(url).hostname);
+  };
+  assert.deepEqual(await hostsFor(undefined), others);
+  assert.deepEqual(await hostsFor({ visible: false }), others);
+  assert.deepEqual(await hostsFor({ visible: true }), [...others, "app.devin.ai"]);
 });
