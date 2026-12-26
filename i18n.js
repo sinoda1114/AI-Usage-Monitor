@@ -104,6 +104,12 @@ function applyI18n(root = document) {
   });
 }
 
+// The service worker outlives a language change made on the options page.
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !changes[UI_LANGUAGE_KEY]) return;
+  initPromise = null;
+});
+
 if (typeof self !== "undefined") {
   self.t = t;
   self.uiLocale = uiLocale;

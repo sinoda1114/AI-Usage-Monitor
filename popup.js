@@ -157,10 +157,9 @@ function weekdayIndexFromLabel(label) {
   return en.findIndex((day) => value.startsWith(day));
 }
 
-function nextDateForWeekday(hour, minute, weekdayLabelValue) {
+function nextDateForWeekday(hour, minute, weekdayLabelValue, now) {
   const targetDay = weekdayIndexFromLabel(weekdayLabelValue);
   if (targetDay < 0) return null;
-  const now = new Date();
   const candidate = new Date(
     now.getFullYear(),
     now.getMonth(),
@@ -188,7 +187,17 @@ function formatResetDateTime(date, metric) {
   return `${m}/${d} ${h}:${min}`;
 }
 
-function normalizeResetValue(rawValue, metric) {
+/** The next occurrence of a month/day; today itself still counts. */
+function upcomingDate(month, day, now) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const candidate = new Date(now.getFullYear(), month, day);
+  return candidate < today ? new Date(now.getFullYear() + 1, month, day) : candidate;
+}
+
+const MONTH_ABBREVIATIONS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** `collectedAt` anchors relative and partial dates: "5 hours later" counts from when it was read. */
+function normalizeResetValue(rawValue, metric, collectedAt) {
   let value = String(rawValue || "").trim();
   if (!value) return "";
 
@@ -200,14 +209,12 @@ function normalizeResetValue(rawValue, metric) {
 
   if (/トライアル|trial|ご利用いただ|無料トライアル/i.test(value)) return "";
 
+  const baseMs = Date.parse(collectedAt) || Date.now();
+  const now = new Date(baseMs);
+
   const jaMonthDay = value.match(/^(\d{1,2})\s*月\s*(\d{1,2})\s*日(?:\s*\(\s*(\d+)\s*days?\s*\))?/i);
   if (jaMonthDay) {
-    const now = new Date();
-    const mo = Number(jaMonthDay[1]) - 1;
-    const day = Number(jaMonthDay[2]);
-    let candidate = new Date(now.getFullYear(), mo, day, 0, 0, 0, 0);
-    if (candidate < now) candidate = new Date(now.getFullYear() + 1, mo, day, 0, 0, 0, 0);
-    return formatResetDateTime(candidate, metric);
+    return formatResetDateTime(upcomingDate(Number(jaMonthDay[1]) - 1, Number(jaMonthDay[2]), now), metric);
   }
 
   if (/毎日|daily/i.test(value)) return t("popup_resetDaily");
@@ -216,35 +223,11 @@ function normalizeResetValue(rawValue, metric) {
   if (bareRelative) {
     const n = Number(bareRelative[1]);
     const unit = bareRelative[2].toLowerCase();
-    if (unit.startsWith("minute") || unit.startsWith("hour") || unit.startsWith("day")) {
-      const millis =
-        unit.startsWith("minute") ? n * 60000 : unit.startsWith("hour") ? n * 3600000 : n * 86400000;
-      const date = new Date(Date.now() + millis);
-      if (unit.startsWith("day")) date.setHours(0, 0, 0, 0);
-      return formatResetDateTime(date, metric);
-    }
-    const loc = typeof uiLocale === "function" ? uiLocale() : "en";
-    if (loc === "ja") {
-      if (unit.startsWith("minute")) return `${n} 分`;
-      if (unit.startsWith("hour")) return `${n} 時間`;
-      if (unit.startsWith("day")) return `${n} 日`;
-    }
-    if (loc === "zh_CN") {
-      if (unit.startsWith("minute")) return `${n} 分钟`;
-      if (unit.startsWith("hour")) return `${n} 小时`;
-      if (unit.startsWith("day")) return `${n} 天`;
-    }
-    if (loc === "ko") {
-      if (unit.startsWith("minute")) return `${n}분`;
-      if (unit.startsWith("hour")) return `${n}시간`;
-      if (unit.startsWith("day")) return `${n}일`;
-    }
-    if (loc === "es") {
-      if (unit.startsWith("minute")) return `${n} min`;
-      if (unit.startsWith("hour")) return `${n} h`;
-      if (unit.startsWith("day")) return `${n} días`;
-    }
-    return `${n} ${bareRelative[2]}`;
+    const millis =
+      unit.startsWith("minute") ? n * 60000 : unit.startsWith("hour") ? n * 3600000 : n * 86400000;
+    const date = new Date(baseMs + millis);
+    if (unit.startsWith("day")) date.setHours(0, 0, 0, 0);
+    return formatResetDateTime(date, metric);
   }
 
   const fullDate = value.match(/^(\d{4})\/(\d{2})\/(\d{2})(?:\s+(\d{1,2}):(\d{2}))?$/);
@@ -259,43 +242,27 @@ function normalizeResetValue(rawValue, metric) {
 
   const shortDate = value.match(/^(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?$/);
   if (shortDate) {
-    const now = new Date();
-    const mo = Number(shortDate[1]) - 1;
+    const month = Number(shortDate[1]) - 1;
     const day = Number(shortDate[2]);
-    const hh = shortDate[3] != null ? Number(shortDate[3]) : 0;
-    const mm = shortDate[4] != null ? Number(shortDate[4]) : 0;
-    let candidate = new Date(now.getFullYear(), mo, day, hh, mm, 0, 0);
-    if (candidate < now && shortDate[3] == null) {
-      candidate = new Date(now.getFullYear() + 1, mo, day, hh, mm, 0, 0);
-    }
-    return formatResetDateTime(candidate, metric);
+    const date =
+      shortDate[3] == null
+        ? upcomingDate(month, day, now)
+        : new Date(now.getFullYear(), month, day, Number(shortDate[3]), Number(shortDate[4]));
+    return formatResetDateTime(date, metric);
   }
 
-  const monthMap = {
-    jan: "01",
-    feb: "02",
-    mar: "03",
-    apr: "04",
-    may: "05",
-    jun: "06",
-    jul: "07",
-    aug: "08",
-    sep: "09",
-    oct: "10",
-    nov: "11",
-    dec: "12",
-  };
-  const englishDate = value.match(/^([A-Za-z]{3})\s+(\d{1,2})$/i);
-  if (englishDate) {
-    const monthNum = monthMap[englishDate[1].toLowerCase()];
-    if (monthNum) {
-      const now = new Date();
-      const mo = Number(monthNum) - 1;
-      const day = Number(englishDate[2]);
-      let candidate = new Date(now.getFullYear(), mo, day, 0, 0, 0, 0);
-      if (candidate < now) candidate = new Date(now.getFullYear() + 1, mo, day, 0, 0, 0, 0);
-      return formatResetDateTime(candidate, metric);
+  const englishDate = value.match(
+    /^([A-Za-z]{3})[a-z]*\s+(\d{1,2})(?:,?\s+(\d{1,2}):(\d{2})\s*([AP]M)?)?(?:\s*\([^)]*\))?$/i
+  );
+  const englishMonth = MONTH_ABBREVIATIONS.indexOf(englishDate?.[1].toLowerCase());
+  if (englishMonth >= 0) {
+    const date = upcomingDate(englishMonth, Number(englishDate[2]), now);
+    if (englishDate[3] != null) {
+      const meridiem = englishDate[5]?.toUpperCase();
+      const hour = Number(englishDate[3]);
+      date.setHours(meridiem ? (hour % 12) + (meridiem === "PM" ? 12 : 0) : hour, Number(englishDate[4]));
     }
+    return formatResetDateTime(date, metric);
   }
 
   const hourMinuteAfter =
@@ -303,40 +270,37 @@ function normalizeResetValue(rawValue, metric) {
     value.match(/(\d+)\s*hours?\s*(\d+)\s*minutes?(?:\s*later)?$/i);
   if (hourMinuteAfter) {
     const date = new Date(
-      Date.now() + Number(hourMinuteAfter[1]) * 3600000 + Number(hourMinuteAfter[2]) * 60000
+      baseMs + Number(hourMinuteAfter[1]) * 3600000 + Number(hourMinuteAfter[2]) * 60000
     );
     return formatResetDateTime(date, metric);
   }
   const hourAfter = value.match(/(\d+)\s*時間後/) ?? value.match(/(\d+)\s*hours?(?:\s*later)?$/i);
   if (hourAfter) {
-    const date = new Date(Date.now() + Number(hourAfter[1]) * 3600000);
+    const date = new Date(baseMs + Number(hourAfter[1]) * 3600000);
     return formatResetDateTime(date, metric);
   }
   const minuteAfter = value.match(/(\d+)\s*分後/) ?? value.match(/(\d+)\s*minutes?(?:\s*later)?$/i);
   if (minuteAfter) {
-    const date = new Date(Date.now() + Number(minuteAfter[1]) * 60000);
+    const date = new Date(baseMs + Number(minuteAfter[1]) * 60000);
     return formatResetDateTime(date, metric);
   }
 
   const dayOnlyJa = value.match(/^(\d{1,2})日$/);
   if (dayOnlyJa) {
     const dayNum = Number(dayOnlyJa[1]);
-    const now = new Date();
-    let candidate = new Date(now.getFullYear(), now.getMonth(), dayNum, 0, 0, 0, 0);
-    if (candidate < now) candidate = new Date(now.getFullYear(), now.getMonth() + 1, dayNum, 0, 0, 0, 0);
-    return formatResetDateTime(candidate, metric);
+    const month = now.getMonth() + (dayNum < now.getDate() ? 1 : 0);
+    return formatResetDateTime(new Date(now.getFullYear(), month, dayNum), metric);
   }
 
   const daysAfter = value.match(/^(\d+)\s*日後/) ?? value.match(/^(\d+)\s*days?(?:\s*later)?$/i);
   if (daysAfter) {
-    const date = new Date(Date.now() + Number(daysAfter[1]) * 86400000);
+    const date = new Date(baseMs + Number(daysAfter[1]) * 86400000);
     date.setHours(0, 0, 0, 0);
     return formatResetDateTime(date, metric);
   }
 
   const timeOnly = value.match(/^(\d{1,2}):(\d{2})$/);
   if (timeOnly) {
-    const now = new Date();
     const date = new Date(
       now.getFullYear(),
       now.getMonth(),
@@ -351,15 +315,8 @@ function normalizeResetValue(rawValue, metric) {
 
   const timeWithWeekday = value.match(/^(\d{1,2}):(\d{2})\s*\(([^)]+)\)$/);
   if (timeWithWeekday) {
-    const date = nextDateForWeekday(timeWithWeekday[1], timeWithWeekday[2], timeWithWeekday[3]);
+    const date = nextDateForWeekday(timeWithWeekday[1], timeWithWeekday[2], timeWithWeekday[3], now);
     if (date) return formatResetDateTime(date, metric);
-  }
-
-  const already = value.match(/^(\d{2})\/(\d{2})\s+(\d{1,2}):(\d{2})$/);
-  if (already) {
-    const now = new Date();
-    const date = new Date(now.getFullYear(), Number(already[1]) - 1, Number(already[2]), Number(already[3]), Number(already[4]), 0, 0);
-    return formatResetDateTime(date, metric);
   }
 
   return value;
@@ -394,14 +351,14 @@ function setStatus(kind, detail) {
   statusEl.textContent = detail || "";
 }
 
-function metricRow(metric) {
+function metricRow(metric, collectedAt) {
   const percentage =
     typeof metric.usedPercentage === "number"
       ? Math.max(0, Math.min(100, metric.usedPercentage))
       : null;
   const rightText = percentage === null ? metric.detail || "-" : `${percentage}%`;
   const resetMeta = metric.resetAt
-    ? `${t("popup_resetPrefix")} ${normalizeResetValue(metric.resetAt, metric)}`
+    ? `${t("popup_resetPrefix")} ${normalizeResetValue(metric.resetAt, metric, collectedAt)}`
     : "";
   const rawDetail = metric.resetAt ? "" : metric.detail || "";
   const detail = percentage === null && String(rawDetail) === String(rightText) ? "" : rawDetail;
@@ -433,7 +390,7 @@ function providerCard(providerKey, snapshot) {
   const providerUi = PROVIDER_UI[providerKey] ?? { icon: "•", className: "provider-default" };
   const body =
     metrics.length > 0
-      ? metrics.map(metricRow).join("")
+      ? metrics.map((metric) => metricRow(metric, snapshot.collectedAt)).join("")
       : `<div class="meta">${escapeHtml(t("popup_noMetrics"))}</div>`;
 
   return `
