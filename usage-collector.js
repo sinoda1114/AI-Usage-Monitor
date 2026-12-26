@@ -138,6 +138,7 @@ function compactText() {
     if (node.nodeType !== Node.ELEMENT_NODE) return;
 
     const el = node;
+    if (/^(?:script|style|noscript|template)$/i.test(el.tagName)) return;
     seen.add(el);
     if (el.shadowRoot) walk(el.shadowRoot);
     for (const child of el.childNodes) walk(child);
@@ -290,7 +291,8 @@ function metricsFromBars(provider) {
 
     const credits =
       text.match(/残りのクレジット\s+(\d+(?:\.\d+)?)/) ??
-      text.match(/(?:credits?\s+)?remaining[^0-9]{0,24}(\d+(?:\.\d+)?)/i);
+      text.match(/credits?\s+remaining[^0-9]{0,24}(\d+(?:\.\d+)?)/i) ??
+      text.match(/(\d+(?:\.\d+)?)\s+credits?\s+remaining/i);
     if (credits) {
       const label = /残りのクレジット/.test(text) ? "残りのクレジット" : "Credits remaining";
       metrics.push({
@@ -361,27 +363,27 @@ function metricsFromBars(provider) {
     }
 
     const acu =
-      text.match(/\b(\d+)\s*\/\s*(\d+)\s+ACUs?\b/i) ??
-      text.match(/\b(\d+)\s*\/\s*(\d+)\s+ACU\b/i) ??
-      text.match(/\bACUs?\s*[:\s]+\s*(\d+)\s*\/\s*(\d+)/i);
-    if (acu && Number(acu[2]) > 0) {
+      text.match(/(?<![\d.,])([\d,]+(?:\.\d+)?)\s*\/\s*([\d,]+(?:\.\d+)?)\s+ACUs?\b/i) ??
+      text.match(/\bACUs?\s*[:\s]+\s*([\d,]+(?:\.\d+)?)\s*\/\s*([\d,]+(?:\.\d+)?)/i);
+    const [acuUsed, acuLimit] = (acu ?? []).slice(1).map((value) => Number(value.replace(/,/g, "")));
+    if (acuLimit > 0) {
       pushMetric(
         metrics,
         provider,
         "ACU",
-        Math.min(100, (Number(acu[1]) / Number(acu[2])) * 100),
+        Math.min(100, (acuUsed / acuLimit) * 100),
         dailySection?.resetAt ?? weeklySection?.resetAt ?? resetAt,
         `${acu[1]} / ${acu[2]}`
       );
     }
 
-    const onDemandBal = text.match(/Remaining\s+balance\s*:?\s*\$?\s*([\-\d.,]+)/i);
-    if (onDemandBal && !metrics.some((m) => m.id === "devin-on-demand-balance")) {
+    const onDemandBal = text.match(/Remaining\s+balance\s*:?\s*(-?)\s*\$?\s*(-?)(\d[\d,]*(?:\.\d+)?)/i);
+    if (onDemandBal) {
       metrics.push({
         id: "devin-on-demand-balance",
         label: "On-demand balance",
         usedPercentage: null,
-        detail: `$${onDemandBal[1].replace(/,/g, "")}`,
+        detail: `$${onDemandBal[1] || onDemandBal[2]}${onDemandBal[3].replace(/,/g, "")}`,
       });
     }
 
@@ -434,26 +436,6 @@ function parseClaudeMetricSlice(slice) {
   const before = slice.slice(0, pct.index);
   const after = slice.slice(pct.index + pct[0].length).split(/\d{1,3}\s*%/)[0];
   return { usedPercentage: Number(pct[1]), resetAt: resetFromSection(before) ?? resetFromSection(after) };
-}
-
-function parseClaudeElementSection(patterns) {
-  const candidates = [...document.querySelectorAll("body *")]
-    .map((node) => node.innerText?.replace(/\s+/g, " ").trim())
-    .filter((value) => Boolean(value) && value.length <= 1200)
-    .filter((value) => patterns.some((pattern) => pattern.test(value)))
-    .sort((a, b) => a.length - b.length);
-
-  for (const value of candidates) {
-    let idx = -1;
-    for (const pattern of patterns) {
-      const found = value.search(pattern);
-      if (found >= 0 && (idx < 0 || found < idx)) idx = found;
-    }
-    if (idx < 0) continue;
-    const parsed = parseClaudeMetricSlice(value.slice(idx));
-    if (parsed) return parsed;
-  }
-  return null;
 }
 
 const CLAUDE_MODEL_PATTERNS = [
@@ -779,24 +761,6 @@ async function sendSnapshot() {
     }
     console.warn("[AI Usage Monitor] snapshot send failed", error);
     return;
-  }
-
-  if (!isExtensionContextAlive()) {
-    stopCollector("extension context invalidated");
-    return;
-  }
-
-  try {
-    await chrome.runtime.sendMessage({
-      type: "AI_USAGE_COLLECTED",
-      provider,
-      metricsCount: metrics.length,
-      url: window.location.href,
-    });
-  } catch (error) {
-    if (isContextInvalidatedError(error) || !isExtensionContextAlive()) {
-      stopCollector("collected message rejected: context invalidated");
-    }
   }
 }
 

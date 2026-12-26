@@ -76,19 +76,13 @@ async function resolveDevinOrgSlug(stored) {
 }
 
 async function getDevinOrgSlug() {
-  const stored = await chrome.storage.local.get([DEVIN_ORG_SLUG_KEY, POPUP_PROVIDER_PREFS_KEY, STORE_KEY]);
-  const slug = await resolveDevinOrgSlug(stored);
-  if (!slug) return "";
-
-  const slugSaved = isValidDevinSlug(String(stored[DEVIN_ORG_SLUG_KEY] ?? "").trim());
-  if (slugSaved) return slug;
-
-  if (stored[POPUP_PROVIDER_PREFS_KEY]?.devin?.visible === false) return "";
-  return slug;
+  return resolveDevinOrgSlug(await chrome.storage.local.get([DEVIN_ORG_SLUG_KEY, STORE_KEY]));
 }
 
+/** Devin is opt-in: it stays hidden until the options page enables it. */
 function isProviderHiddenFromPrefs(prefs, provider) {
-  return prefs?.[provider]?.visible === false;
+  const visible = prefs?.[provider]?.visible;
+  return provider === "devin" ? visible !== true : visible === false;
 }
 
 async function getCollectorUrls() {
@@ -140,7 +134,7 @@ function isCollectorTabUrl(url) {
     if (u.hostname === "claude.ai" && isClaudeUsagePageUrl(url)) return true;
     if (
       (u.hostname === "app.devin.ai" || u.hostname.endsWith(".devin.ai")) &&
-      /\/org\/[^/]+\//.test(u.pathname)
+      isDevinUsagePathname(u.pathname)
     ) {
       return true;
     }
@@ -221,18 +215,6 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (isCollectorTabUrl(tab.url)) {
     void chrome.tabs.sendMessage(tabId, { type: "AI_USAGE_COLLECT_NOW" }).catch(() => {});
   }
-
-  let pathname = "";
-  try {
-    const u = new URL(tab.url);
-    if (u.hostname !== "app.devin.ai" && !u.hostname.endsWith(".devin.ai")) return;
-    pathname = u.pathname || "";
-    if (!/\/org\/[^/]+\//.test(pathname)) return;
-    if (!isDevinUsagePathname(pathname)) return;
-  } catch {
-    return;
-  }
-  void chrome.tabs.sendMessage(tabId, { type: "AI_USAGE_COLLECT_NOW" }).catch(() => {});
 });
 
 async function getAutoRefreshMinutes() {
@@ -395,21 +377,72 @@ async function openOrFocusCollectorTab(url) {
     return;
   }
 
-  let tab;
+  await openCollectorTab(url);
+}
+
+const OPENED_TABS_KEY = "openedCollectorTabs";
+const OPENED_TAB_IDLE_MS = 10 * 60 * 1000;
+
+function looksLikeSignInUrl(tabUrl) {
   try {
-    tab = await chrome.tabs.create({ url, active: false });
+    const u = new URL(tabUrl);
+    return /(?:^|[./_-])(?:auth\w*|log-?in|sign-?in|sign-?up|sso)(?:[./_-]|$)/i.test(u.hostname + u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Opens a usage page that has no tab yet. When the service redirects it elsewhere
+ * (signed out, for example) the tab never matches the usage URL, so the tab opened
+ * last time is remembered and reused instead of adding one per refresh.
+ */
+async function openCollectorTab(url) {
+  const previous = (await getOpenedTabs())[url];
+  const tab = previous && (await chrome.tabs.get(previous.id).catch(() => null));
+
+  if (tab) {
+    if (!tab.url || tab.status === "loading") return;
+    // Until the landing URL is known, a tab someone has looked at may show a page of theirs.
+    const visited = tab.active || (tab.lastAccessed ?? 0) > previous.openedAt;
+    const stillOurs =
+      looksLikeSignInUrl(tab.url) || (previous.landedUrl ? previous.landedUrl === tab.url : !visited);
+    if (stillOurs) {
+      await rememberOpenedTab(url, { ...previous, landedUrl: tab.url });
+      // Leave the tab alone while someone may be signing in there.
+      const idle = !tab.active && Date.now() - (tab.lastAccessed ?? 0) > OPENED_TAB_IDLE_MS;
+      if (idle) await chrome.tabs.update(tab.id, { url });
+      return;
+    }
+  }
+
+  const created = await createBackgroundTab(url);
+  if (created?.id) await rememberOpenedTab(url, { id: created.id, openedAt: created.lastAccessed ?? Date.now() });
+}
+
+// Tab ids only mean something until the browser closes, hence session storage (Chrome 102+).
+async function getOpenedTabs() {
+  const stored = await chrome.storage.session?.get(OPENED_TABS_KEY);
+  return stored?.[OPENED_TABS_KEY] ?? {};
+}
+
+async function rememberOpenedTab(url, entry) {
+  const opened = await getOpenedTabs();
+  await chrome.storage.session?.set({ [OPENED_TABS_KEY]: { ...opened, [url]: entry } });
+}
+
+async function createBackgroundTab(url) {
+  try {
+    return await chrome.tabs.create({ url, active: false });
   } catch (error) {
-    const message = String(error);
-    if (!message.includes("No current window")) throw error;
+    if (!String(error).includes("No current window")) throw error;
 
     const normalWindows = await chrome.windows.getAll({ populate: false, windowTypes: ["normal"] }).catch(() => []);
-
     if (normalWindows.length === 0) {
       const createdWindow = await chrome.windows.create({ url, focused: false });
-      tab = createdWindow.tabs?.[0];
-    } else {
-      tab = await chrome.tabs.create({ url, active: false, windowId: normalWindows[0].id });
+      return createdWindow.tabs?.[0];
     }
+    return chrome.tabs.create({ url, active: false, windowId: normalWindows[0].id });
   }
 }
 
@@ -474,32 +507,16 @@ async function openOrFocusDevinCollectorTab(targetUrl) {
   if (!slug) return;
 
   const allTabs = await chrome.tabs.query({});
-  const orgTabs = allTabs.filter((tab) => devinOrgSlugFromAppUrl(tab.url ?? "") === slug);
-  const usageTab = orgTabs.find((tab) => isDevinUsagePageUrl(tab.url));
+  const usageTab = allTabs.find(
+    (tab) => isDevinUsagePageUrl(tab.url) && devinOrgSlugFromAppUrl(tab.url) === slug
+  );
 
   if (usageTab?.id) {
     await chrome.tabs.reload(usageTab.id);
     return;
   }
 
-  if (orgTabs[0]?.id) {
-    await chrome.tabs.update(orgTabs[0].id, { url: targetUrl, active: false });
-    return;
-  }
-
-  try {
-    await chrome.tabs.create({ url: targetUrl, active: false });
-  } catch (error) {
-    const message = String(error);
-    if (!message.includes("No current window")) throw error;
-
-    const normalWindows = await chrome.windows.getAll({ populate: false, windowTypes: ["normal"] }).catch(() => []);
-    if (normalWindows.length === 0) {
-      await chrome.windows.create({ url: targetUrl, focused: false });
-    } else {
-      await chrome.tabs.create({ url: targetUrl, active: false, windowId: normalWindows[0].id });
-    }
-  }
+  await openCollectorTab(targetUrl);
 }
 
 function devinOrgSlugFromAppUrl(tabUrl) {

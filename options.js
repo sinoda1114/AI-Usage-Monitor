@@ -77,7 +77,8 @@ function fillAutoRefreshPresetSelect() {
 }
 
 function sanitizeDevinOrgSlug(raw) {
-  const s = String(raw ?? "").trim();
+  const input = String(raw ?? "").trim();
+  const s = input.match(/^https?:\/\/(?:[a-z0-9-]+\.)*devin\.ai\/org\/([^/?#]+)/i)?.[1] ?? input;
   if (!s) return "";
   return /^[a-zA-Z0-9_-]+$/.test(s) ? s : "";
 }
@@ -159,15 +160,13 @@ function setupAutoRefreshControls() {
     syncPresetSelectToInput();
   });
 
+  // Clamping waits for "change": rewriting the field per keystroke makes it impossible to clear.
   autoRefreshInput.addEventListener("input", () => {
-    syncPresetSelectToInput();
+    const typed = String(Number(autoRefreshInput.value));
+    autoRefreshPreset.value = AUTO_REFRESH_PRESETS.map(String).includes(typed) ? typed : "";
   });
 
-  autoRefreshInput.addEventListener("change", () => {
-    const v = clampAutoRefreshMinutes(autoRefreshInput.value);
-    autoRefreshInput.value = String(v);
-    syncPresetSelectToInput();
-  });
+  autoRefreshInput.addEventListener("change", syncPresetSelectToInput);
 }
 
 function applyAppVersion() {
@@ -212,6 +211,7 @@ async function save() {
   }
 
   autoRefreshInput.value = String(safeMinutes);
+  devinOrgSlugInput.value = sanitizeDevinOrgSlug(devinOrgSlugInput.value);
   syncPresetSelectToInput();
 
   statusEl.textContent = t("options_saved");

@@ -29,12 +29,6 @@
     "https://app.devin.ai/*",
     "https://*.devin.ai/*"
   ],
-  "web_accessible_resources": [
-    {
-      "resources": ["_locales/*/messages.json"],
-      "matches": ["<all_urls>"]
-    }
-  ],
   "background": {
     "service_worker": "background.js"
   }
